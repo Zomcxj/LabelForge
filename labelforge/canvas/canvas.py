@@ -1,6 +1,4 @@
-"""
-Canvas 控件 - 由 CanvasRendererMixin + CanvasInteractionMixin 组合而成
-"""
+# Canvas 控件 - 由 CanvasRendererMixin + CanvasInteractionMixin。
 from PySide6.QtWidgets import QWidget
 from PySide6.QtCore import Qt, QPoint, QRectF
 
@@ -12,7 +10,7 @@ from .canvas_interaction import CanvasInteractionMixin
 
 
 class Canvas(CanvasRendererMixin, CanvasInteractionMixin, QWidget):
-    """画布控件 - 用于显示和编辑背景图、贴图、检测框"""
+    # 画布控件 - 用于显示和编辑背景图、贴图、检测框。
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -80,7 +78,7 @@ class Canvas(CanvasRendererMixin, CanvasInteractionMixin, QWidget):
         self.region_drag_start = QPoint()
         self.region_resize_start = QPoint()
 
-        # 画布显示参数（亮度/对比度在本次运行内跨图常驻）
+        # 画布显示参数（亮度与对比度在当前运行内跨图保持）
         self.shape_opacity = 1.0
         self._brightness = 50
         self._contrast = 50
@@ -94,7 +92,6 @@ class Canvas(CanvasRendererMixin, CanvasInteractionMixin, QWidget):
         self.mouse_inside = False
         self.mouse_pos = QPoint(0, 0)
         self._drag_out_pending = False
-        # 按下时记下的起点，用来判断「拖出复制」的位移是否够阈值
         self._drag_out_start = None
 
         # 设置焦点策略和鼠标追踪
@@ -102,7 +99,7 @@ class Canvas(CanvasRendererMixin, CanvasInteractionMixin, QWidget):
         self.setMouseTracking(True)
 
     def get_background_rect(self):
-        """获取背景图在画布上的实际绘制矩形"""
+        # 获取背景图在画布上的实际绘制矩形。
         if self._editor.current_background is None:
             return None
 
@@ -131,7 +128,7 @@ class Canvas(CanvasRendererMixin, CanvasInteractionMixin, QWidget):
         return QRectF(x, y, scaled_width, scaled_height)
 
     def reset_view(self):
-        """重置画布视图为适应窗口"""
+        # 重置画布视图为适应窗口。
         if self._editor.current_background is None:
             return
         bg_w = self._editor.current_background.width()
@@ -146,11 +143,7 @@ class Canvas(CanvasRendererMixin, CanvasInteractionMixin, QWidget):
         self.is_manual_scale = False
 
     def clamp_background_offset(self):
-        """把手动平移量夹回可视范围：图比画布大时不留空白，比画布小时居中。
-
-        手动缩放后换图（如按住看原图）会沿用旧缩放比，旧平移量在新图上
-        可能把图顶到画布外，表现为上边线被盖住。
-        """
+        # 把手动平移量夹回可视范围：图比画布大时不留空白，比画布小时居中。
         if self._editor.current_background is None:
             return
         bg_w = self._editor.current_background.width()
@@ -166,7 +159,7 @@ class Canvas(CanvasRendererMixin, CanvasInteractionMixin, QWidget):
         self.background_offset = QPoint(int(dx), int(dy))
 
     def find_item_at_position(self, pos):
-        """查找指定位置的贴图索引（含右下角缩放手柄区域）"""
+        # 查找指定位置的贴图索引（含右下角缩放手柄区域）。
         if self._editor.current_background is None:
             return None
 
@@ -178,8 +171,7 @@ class Canvas(CanvasRendererMixin, CanvasInteractionMixin, QWidget):
         handle_size = PASTE_ITEM_CONFIG['handle_size']
 
         for i in range(len(self._editor.canvas_items) - 1, -1, -1):
-            # 贴图项的 rect 可能是 QRectF，也可能是抠图产物那样的 (x, y, w, h)
-            # 四元组；统一经 rect_tuple() 取值，别直接调 .x()
+            # 四元组；统一经 rect_tuple() 取值，不要直接调用 .x()
             rect = QRectF(*as_paste_item(self._editor.canvas_items[i]).rect_tuple())
 
             item_x = (rect.x() * self.background_scale) + background_rect.left()
@@ -201,7 +193,7 @@ class Canvas(CanvasRendererMixin, CanvasInteractionMixin, QWidget):
         return None
 
     def update_status_label(self):
-        """更新状态栏显示"""
+        # 更新状态栏显示。
         if not self._editor.current_background:
             return
 
@@ -272,7 +264,7 @@ class Canvas(CanvasRendererMixin, CanvasInteractionMixin, QWidget):
 
 
 def _rotation_angle_status_text(detection_boxes, selected_box):
-    """选中的旋转框在状态栏显示角度，如 'A:30°'；非旋转框返回空串。"""
+    # 选中的旋转框在状态栏显示角度，如 'A:30°'；非旋转框返回空串。
     if (selected_box is None or not detection_boxes or
             not (0 <= selected_box < len(detection_boxes))):
         return ""

@@ -1,13 +1,4 @@
-"""数据集分组对话框：按类别相似度把数据集切成若干独立训练集。
-
-流程：
-1. 设置对话框：选图片文件夹 + train 比例，默认填当前打开的文件夹；
-2. 「开始分析」后后台统计类别画像、评估分组数，弹出指数表让用户确认；
-3. 「开始分组」后按选定的组数导出 train/val、classes.txt 与 data.yaml。
-
-与旧实现的差别：聚类从「频次 + 面积」的 k-means 换成「覆盖数 + 面积中位数
-+ 面积离散度」的层次凝聚（见 ``engine/dataset_grouper.py`` 的说明）。
-"""
+# 数据集分组对话框：按类别相似度把数据集切成若干独立训练集。
 import os
 
 from PySide6.QtCore import QThread, Signal
@@ -30,7 +21,7 @@ tr = i18n.t
 
 
 class _GroupWorker(QThread):
-    """后台执行分组分析/导出任务的线程。"""
+    # 后台执行分组分析/导出任务的线程。
 
     progress = Signal(int, int, object)
     finished_ok = Signal(object)
@@ -53,10 +44,7 @@ class _GroupWorker(QThread):
 
 
 def run_with_progress(parent, title, label, task):
-    """在子线程执行 ``task(progress_fn, is_interrupted)``，带进度条。
-
-    返回 ``(result, error)``；用户取消时 error 为 ``"canceled"``。
-    """
+    # 在子线程执行 ``task(progress_fn, is_interrupted)``，带进度条。
     from PySide6.QtCore import QEventLoop
 
     progress = ProgressDialogFactory.create_progress_dialog(parent, title, label, 100)
@@ -116,7 +104,7 @@ def run_with_progress(parent, title, label, task):
 
 
 class DatasetGrouperDialog(QDialog):
-    """设置对话框：文件夹 + train 比例，触发分析。"""
+    # 设置对话框：文件夹 + train 比例，触发分析。
 
     def __init__(self, editor, parent=None, default_folder=None):
         super().__init__(parent or editor)
@@ -210,7 +198,7 @@ class DatasetGrouperDialog(QDialog):
 
 
 def _analyze_task(progress_fn, is_interrupted, folder):
-    """后台任务：统计画像 → 评估分组数。"""
+    # 后台任务：统计画像 → 评估分组数。
     analysis = analyze_dataset(folder, progress_fn, is_interrupted)
     if analysis is None:
         return None
@@ -229,7 +217,6 @@ def _analyze_task(progress_fn, is_interrupted, folder):
 
 
 class GroupIndexDialog(QDialog):
-    """展示分组指数（Silhouette / Inertia），让用户确认组数后执行导出。"""
 
     def __init__(self, parent, info, train_ratio):
         super().__init__(parent)

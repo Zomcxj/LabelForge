@@ -1,8 +1,4 @@
-"""抠图编排：裁块、推理、裁边、命名、存盘。
-
-本模块不依赖 Qt，也不读配置：目录、阈值、外扩比例都由调用方传进来，
-因此可以只用 numpy + 一个注入的模型替身跑通全链路。
-"""
+# 抠图编排：裁块、推理、裁边、命名、存盘。
 
 import os
 import re
@@ -23,13 +19,13 @@ POINT_SHAPES = ("polygon", "rotation")
 
 
 def default_output_dir(background_dir):
-    """默认输出目录：<背景图目录>_matting_output/。"""
+    # 默认输出目录：<背景图目录>_matting_output/。
     base = os.path.abspath(background_dir or ".")
     return _Path(base + "_matting_output")
 
 
 def expand_box(box, image_size, margin_ratio=0.05):
-    """按短边的 margin_ratio 外扩外接框，并夹紧到图内。box=(x, y, w, h)。"""
+    # 按短边的 margin_ratio 外扩外接框，并夹紧到图内。box=(x, y, w, h)。
     x, y, w, h = box
     img_w, img_h = image_size
     margin = max(2, int(round(min(w, h) * margin_ratio)))
@@ -41,17 +37,14 @@ def expand_box(box, image_size, margin_ratio=0.05):
 
 
 def sanitise_name(value, fallback):
-    """替换文件名非法字符；清空后（含只有点号）回落到 fallback。"""
+    # 替换文件名非法字符；清空后（含只有点号）回落到 fallback。
     cleaned = INVALID_NAME_CHARS.sub("_", str(value or "")).strip()
     cleaned = cleaned.strip(".")
     return cleaned or fallback
 
 
 def next_matte_path(directory, label, source_name):
-    """生成不覆盖已有文件的输出路径：<源图名>_<标签>_<三位序号>.png。
-
-    序号从 001 起，占用就往上加；已存在的文件一律不覆盖。
-    """
+    # 生成不覆盖已有文件的输出路径：<源图名>_<标签>_<三位序号>.png。
     os.makedirs(directory, exist_ok=True)
     stem = sanitise_name(
         os.path.splitext(os.path.basename(str(source_name or "")))[0], "image")
@@ -66,7 +59,7 @@ def next_matte_path(directory, label, source_name):
 
 
 class _Path:
-    """轻量路径包装：调用方要的只是名字、`fspath` 与写字节。"""
+    # 轻量路径包装：调用方要的只是名字、`fspath` 与写字节。
 
     def __init__(self, value):
         self.value = value
@@ -87,19 +80,12 @@ class _Path:
 
 
 def paste_item_from_matte(pixmap, rect, label, path=None):
-    """抠图产物一律建成默认 det 的贴图项，不继承来源标注的形状。
-
-    path 记下产物落盘位置，后续「裁剪素材」要覆盖写回这个文件。
-    """
+    # 抠图产物一律建成默认 det 的贴图项，不继承来源标注的形状。
     return PasteItem(pixmap=pixmap, rect=rect, label=label, path=path)
 
 
 def target_box(target):
-    """区域/标注 -> 外接框 (x, y, w, h)。
-
-    多边形与旋转框按顶点算：它们的 x/y/width/height 未必被同步维护，
-    顶点是唯一可信的来源。
-    """
+    # 区域/标注 -> 外接框 (x, y, w, h)。
     points = target.get('points') or []
     if target.get('shape_type') in POINT_SHAPES and len(points) >= 2:
         xs = [float(point[0]) for point in points]
@@ -110,7 +96,7 @@ def target_box(target):
 
 
 def target_polygon(target):
-    """区域/标注 -> 顶点列表；矩形没有顶点，返回 None。"""
+    # 区域/标注 -> 顶点列表；矩形没有顶点，返回 None。
     points = target.get('points') or []
     if target.get('shape_type') in POINT_SHAPES and len(points) >= 3:
         return [(float(point[0]), float(point[1])) for point in points]
@@ -118,7 +104,7 @@ def target_polygon(target):
 
 
 def box_pixel_bounds(box, origin, shape):
-    """框在裁块里的像素边界 (x0, y0, x1, y1)，夹紧到裁块范围内。"""
+    # 框在裁块里的像素边界 (x0, y0, x1, y1)，夹紧到裁块范围内。
     height, width = int(shape[0]), int(shape[1])
     x0 = max(0, int(round(box[0] - origin[0])))
     y0 = max(0, int(round(box[1] - origin[1])))
@@ -128,7 +114,7 @@ def box_pixel_bounds(box, origin, shape):
 
 
 def box_mask(shape, box, origin=(0, 0)):
-    """矩形 -> (H, W) 的 0/1 蒙版；origin 是裁块左上角在原图中的坐标。"""
+    # 矩形 -> (H, W) 的 0/1 蒙版；origin 是裁块左上角在原图中的坐标。
     x0, y0, x1, y1 = box_pixel_bounds(box, origin, shape)
     mask = np.zeros((int(shape[0]), int(shape[1])), dtype=np.float32)
     if x1 > x0 and y1 > y0:
@@ -137,7 +123,7 @@ def box_mask(shape, box, origin=(0, 0)):
 
 
 def polygon_mask(shape, polygon, origin=(0, 0)):
-    """多边形 -> (H, W) 的 0/1 蒙版；origin 是裁块左上角在原图中的坐标。"""
+    # 多边形 -> (H, W) 的 0/1 蒙版；origin 是裁块左上角在原图中的坐标。
     import cv2
 
     height, width = int(shape[0]), int(shape[1])
@@ -150,10 +136,7 @@ def polygon_mask(shape, polygon, origin=(0, 0)):
 
 
 def save_matte_png(rgba, path):
-    """RGBA -> PNG 落盘；先写临时文件再 `os.replace`，不留半截文件。
-
-    不用 `cv2.imwrite`：Windows 上它按 ANSI 打开路径，中文目录写不进去。
-    """
+    # RGBA -> PNG 落盘；先写临时文件再 `os.replace`，不留半截文件。
     import cv2
 
     arr = np.asarray(rgba)
@@ -183,12 +166,7 @@ def save_matte_png(rgba, path):
 
 def matte_crop(model, rgb, box, threshold=0.0, margin_ratio=0.05,
                polygon=None, cancel=None):
-    """对 rgb 的 box 区域抠图。
-
-    返回 (rgba, (x, y, w, h))：rgba 已裁到目标外接框，元组是该框在原图中的位置；
-    没有可抠像素时返回 (None, None)。polygon 给定时与模型输出相交，
-    区域之外的像素一律透明。cancel 在步骤之间调用，返回真即中止。
-    """
+    # 对 rgb 的 box 区域抠图。
     if cancel is not None and cancel():
         return None, None
 
@@ -201,7 +179,6 @@ def matte_crop(model, rgb, box, threshold=0.0, margin_ratio=0.05,
     if cancel is not None and cancel():
         return None, None
     # 外扩只是让模型多看一圈上下文：落盘像素必须留在调用方给的框内，
-    # 否则区域抠图会把框外的内容一起抠进素材。
     alpha = alpha * box_mask(alpha.shape, box, (x, y))
     if polygon:
         alpha = alpha * polygon_mask(alpha.shape, polygon, (x, y))
@@ -223,7 +200,7 @@ def matte_crop(model, rgb, box, threshold=0.0, margin_ratio=0.05,
 
 
 class MatteResult:
-    """一次抠图编排的产物：位图、它在原图中的位置、落盘路径、标签。"""
+    # 一次抠图编排的产物：位图、它在原图中的位置、落盘路径、标签。
 
     __slots__ = ("rgba", "rect", "path", "label")
 
@@ -242,11 +219,7 @@ class MatteResult:
 def matte_selection(model, rgb, box, label, source_name, output_dir,
                     threshold=0.0, margin_ratio=0.05, polygon=None,
                     cancel=None):
-    """把 rgb 上 box 指的这块抠成素材并落盘，返回 MatteResult。
-
-    目录由调用方定（配置值或默认的 `<背景图目录>_matting_output/`），
-    不存在时随命名一起创建；取消或没有前景时返回 None 且不写任何文件。
-    """
+    # 将 rgb 上 box 所指区域抠成素材并落盘，返回 MatteResult。
     rgba, rect = matte_crop(model, rgb, box, threshold=threshold,
                             margin_ratio=margin_ratio, polygon=polygon,
                             cancel=cancel)

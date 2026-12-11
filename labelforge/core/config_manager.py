@@ -1,6 +1,3 @@
-"""
-配置管理器 - 统一管理用户配置的加载和保存
-"""
 import os
 import json
 from . import config as config_module
@@ -13,7 +10,7 @@ LEGACY_CONFIG_PATH = os.path.join(
 
 
 def _resolve_config_path():
-    """配置文件路径。新环境变量优先，旧变量仍认（老排查脚本不至于失效）。"""
+    # 配置文件路径。新环境变量优先，旧变量仍认（老排查脚本不至于失效）。
     return (os.environ.get('LABELFORGE_CONFIG_PATH')
             or os.environ.get('PASTELABEL_CONFIG_PATH')
             or os.path.join(os.path.expanduser("~"), '.labelforge.json'))
@@ -25,11 +22,6 @@ DISABLED_SHORTCUT_ACTIONS = {'save', 'save_all'}
 
 
 def migrate_legacy_config():
-    """把旧版 `~/.pastelabel.json` 搬到 `~/.labelforge.json`，老用户无感升级。
-
-    只在两个前提下搬：新路径不存在、旧路径存在。旧文件保留不删——万一新版本
-    有问题，回退旧版本时设置还在。环境变量指定了路径就完全不碰。
-    """
     if os.environ.get('LABELFORGE_CONFIG_PATH') or os.environ.get(
             'PASTELABEL_CONFIG_PATH'):
         return False
@@ -66,7 +58,7 @@ def _normalize_label_cache_slots(slots):
 
 
 def _normalize_lint_ignored_rules(rules):
-    """质检忽略规则：{kind: [key,...]}。key 为 detail 或 '*'（整类忽略）。"""
+    # 质检忽略规则：{kind: [key,...]}。key 为 detail 或 '*'（整类忽略）。
     if not isinstance(rules, dict):
         return {}
     normalized = {}
@@ -84,7 +76,6 @@ def _normalize_lint_ignored_rules(rules):
 
 
 def _normalize_inference_settings(raw):
-    """推理配置：只保留已知字段，避免旧配置里的杂项一直留在文件里。"""
     from labelforge.engine.inference_task import normalize_settings
     if not isinstance(raw, dict):
         raw = {}
@@ -98,11 +89,7 @@ MATTE_INPUT_SIZE_RANGE = (32, 8192)
 
 
 def _normalize_matte_preset(value):
-    """抠图预设：只认模型侧登记的预设，其余回落默认值。
-
-    未知预设会让 `MattingModel` 构造抛 ValueError、入口直接置灰，配置里
-    留着它只会让用户以为「路径没生效」，所以读回来就纠正。
-    """
+    # 抠图预设：只认模型侧登记的预设，其余回落默认值。
     from labelforge.engine.matting_model import MATTING_PRESETS
 
     value = str(value or '').strip()
@@ -110,7 +97,7 @@ def _normalize_matte_preset(value):
 
 
 def _normalize_matte_input_size(value):
-    """抠图输入尺寸：0 表示按预设，正数夹到 32~8192。"""
+    # 抠图输入尺寸：0 表示按预设，正数夹到 32~8192。
     try:
         size = int(value)
     except (TypeError, ValueError):
@@ -121,7 +108,7 @@ def _normalize_matte_input_size(value):
 
 
 def _normalize_matte_threshold(value):
-    """抠图阈值：夹到 0~1；0 表示保留模型输出的软 alpha。"""
+    # 抠图阈值：夹到 0~1；0 表示保留模型输出的软 alpha。
     try:
         threshold = float(value)
     except (TypeError, ValueError):
@@ -130,7 +117,6 @@ def _normalize_matte_threshold(value):
 
 
 def _filter_shortcuts(shortcuts):
-    """过滤已禁用的快捷键动作，避免旧配置继续生效。"""
     if not isinstance(shortcuts, dict):
         return {}
     return {k: v for k, v in shortcuts.items() if k not in DISABLED_SHORTCUT_ACTIONS}
@@ -143,7 +129,6 @@ def _normalize_label_colors(colors, extend=False):
     try:
         if all(len(color) == 7 and color.startswith('#') and int(color[1:], 16) >= 0 for color in normalized):
             # 旧版默认调色板是同一组颜色但把红色排在首位（#E53935）。若保存的
-            # 调色板集合与当前默认相同且仍是红打头，按当前默认顺序迁移，否则
             # 新标签会继续被分到刺眼的红色。
             if normalized[0] == '#E53935' and set(normalized) == set(LABEL_COLORS):
                 return list(LABEL_COLORS)
@@ -177,7 +162,7 @@ def _normalize_label_color_map(color_map):
 
 
 def get_label_color(labels, label, palette=None, label_color_map=None):
-    """获取标签颜色，优先使用已保存的显式颜色。"""
+    # 获取标签颜色，优先使用已保存的显式颜色。
     colors = _normalize_label_colors(
         palette if palette is not None else LABEL_COLORS, extend=palette is None,
     )
@@ -206,12 +191,7 @@ def get_label_color(labels, label, palette=None, label_color_map=None):
 
 
 def _repair_label_color_map(color_map, palette):
-    """修复历史脏数据：旧算法把不同标签写成同一颜色时整表按确定算法重排。
-
-    颜色碰撞是旧哈希分配的确定特征；一旦发现，就整表重排，既清掉撞色，
-    也顺带替换掉旧算法写入的其他脏色（如非调色板色、首标签红色）。
-    颜色互不重复的表原样返回，避免覆盖用户手动选色。
-    """
+    # 修复历史脏数据：旧算法把不同标签写成同一颜色时整表按确定算法重排。
     values = list(color_map.values())
     if len(values) == len(set(values)):
         return color_map
@@ -224,7 +204,7 @@ def _repair_label_color_map(color_map, palette):
 
 
 def load_config():
-    """加载完整配置"""
+    # 加载完整配置。
     migrate_legacy_config()
     config = {}
     if os.path.exists(CONFIG_PATH):
@@ -232,7 +212,6 @@ def load_config():
             with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
                 config = json.load(f)
         except Exception as exc:
-            # 配置读不出来就退回默认值，但那意味着用户的设置全部失效。
             # 静默会让人以为设置本来就是空的，所以留一条线索在日志里。
             try:
                 from .exception_hook import _write_log
@@ -251,7 +230,7 @@ def load_config():
 
 
 def save_config(config):
-    """保存完整配置（tmp + os.replace 原子写：中断不留半截文件）"""
+    # 保存完整配置（tmp + os.replace 原子写：中断不留半截文件）。
     tmp_path = f"{CONFIG_PATH}.tmp"
     try:
         with open(tmp_path, 'w', encoding='utf-8') as f:
@@ -270,39 +249,39 @@ def save_config(config):
 
 
 def load_shortcuts():
-    """加载快捷键配置"""
+    # 加载快捷键配置。
     config = load_config()
     return _filter_shortcuts(config.get('shortcuts', SHORTCUT_CONFIG))
 
 
 def save_shortcuts(shortcuts):
-    """保存快捷键配置"""
+    # 保存快捷键配置。
     config = load_config()
     config['shortcuts'] = _filter_shortcuts(shortcuts)
     return save_config(config)
 
 
 def load_theme():
-    """加载主题配置"""
+    # 加载主题配置。
     config = load_config()
     return config.get('theme', 'light')
 
 
 def save_theme(theme):
-    """保存主题配置"""
+    # 保存主题配置。
     config = load_config()
     config['theme'] = theme
     return save_config(config)
 
 
 def load_language():
-    """加载语言配置"""
+    # 加载语言配置。
     config = load_config()
     return config.get('language', 'zh')
 
 
 def save_language(language):
-    """保存语言配置"""
+    # 保存语言配置。
     config = load_config()
     config['language'] = language
     return save_config(config)
@@ -314,7 +293,7 @@ def _normalize_memory_path(value):
 
 
 def _normalize_bg_label_stats(value):
-    """把背景标签统计快照规整成可写进记忆记录的形式。"""
+    # 把背景标签统计快照规整成可写进记忆记录的形式。
     if not isinstance(value, list):
         return []
     result = []
@@ -328,7 +307,7 @@ def _normalize_bg_label_stats(value):
 
 
 def _normalize_recent_labels(value):
-    """规整最近使用的标签：最多三个，重复的去掉。"""
+    # 规整最近使用的标签：最多三个，重复的去掉。
     if not isinstance(value, list):
         return []
     result = []
@@ -370,7 +349,7 @@ def _memory_key(record):
 
 
 def load_memory_records():
-    """加载记忆记录，最多返回 10 条。"""
+    # 加载记忆记录，最多返回 10 条。
     config = load_config()
     records = config.get('memory', [])
     if not isinstance(records, list):
@@ -379,7 +358,7 @@ def load_memory_records():
 
 
 def save_memory_records(records):
-    """保存记忆记录，按路径组合去重并限制 10 条。"""
+    # 保存记忆记录，按路径组合去重并限制 10 条。
     seen = set()
     normalized = []
     for record in records:
@@ -402,7 +381,7 @@ def save_memory_records(records):
 
 
 def upsert_memory_record(record):
-    """新增或更新记忆记录，最新记录排在最前。"""
+    # 新增或更新记忆记录，最新记录排在最前。
     item = _normalize_memory_record(record)
     if not any([item['background_path'], item['paste_path'], item['label_path']]):
         return False
@@ -422,18 +401,11 @@ def delete_memory_record(index):
 CROP_TEMPLATES_LIMIT = 3
 
 # 模板里 `min_visible` 的默认值，与数据增强侧输入框的默认值（0.7）一致。
-# 推理侧不传该字段时用它补齐，避免另设一个值或让整条模板被判为无效。
 DEFAULT_CROP_MIN_VISIBLE = 0.7
 
 
 def _normalize_crop_template(spec):
-    """裁剪模板：{w, h, overlap, min_visible, square, fill, fill_rgb}，非法条目返回 None。
-
-    `min_visible` 是数据增强侧的概念（跨窗标注的最低可见比例），推理侧
-    不使用。调用方不传该字段时按 `DEFAULT_CROP_MIN_VISIBLE` 补齐，而不是让
-    整条模板因为缺字段被丢掉（那会让用户点确定后「什么都没记住」，且失败是
-    静默的）。
-    """
+    # 裁剪模板：{w, h, overlap, min_visible, square, fill, fill_rgb}。
     if not isinstance(spec, dict):
         return None
     try:
@@ -474,7 +446,7 @@ def _crop_template_key(t):
 
 
 def load_crop_templates():
-    """加载最近裁剪模板，最多 3 条，最新在前。"""
+    # 加载最近裁剪模板，最多 3 条，最新在前。
     config = load_config()
     records = config.get('crop_templates', [])
     if not isinstance(records, list):
@@ -496,7 +468,7 @@ def load_crop_templates():
 
 
 def add_crop_template(spec):
-    """记录一条裁剪模板：完全相同的去重置顶，最多保留 3 条。"""
+    # 记录一条裁剪模板：完全相同的去重置顶，最多保留 3 条。
     item = _normalize_crop_template(spec)
     if item is None:
         return False
@@ -508,10 +480,7 @@ def add_crop_template(spec):
 
 
 def reset_all():
-    """恢复出厂设置：删除配置文件，并把内存里的配置字典还原为默认值。
-
-    返回 True 表示配置文件已删除（或本来就不存在）。
-    """
+    # 恢复出厂设置：删除配置文件，并把内存里的配置字典还原为默认值。
     removed = True
     if os.path.exists(CONFIG_PATH):
         try:
@@ -523,7 +492,7 @@ def reset_all():
 
 
 def load_all():
-    """加载所有配置"""
+    # 加载所有配置。
     config = load_config()
     legacy_wheel_scale_step = config.get('detection_box_wheel_scale_step')
     saved_sc = _filter_shortcuts(config.get('shortcuts', {}))
@@ -603,7 +572,7 @@ def save_all(shortcuts=None, theme=None, language=None, max_labels=None,
                matte_model_path=None, matte_preset=None, matte_input_size=None,
                matte_threshold=None, matte_output_dir=None,
                seamless_paste=None):
-    """保存所有配置"""
+    # 保存所有配置。
     config = load_config()
     if shortcuts is not None:
         config['shortcuts'] = _filter_shortcuts(shortcuts)

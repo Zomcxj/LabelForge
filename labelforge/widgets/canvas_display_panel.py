@@ -1,10 +1,4 @@
-"""画布显示控制，浮在左下角。
-
-三条竖向滑轨并排：标签透明度、图像亮度、对比度。每条滑轨下方是标题、
-上方显示当前值，右下角有一个整体复位按钮。
-
-面板只发信号，取值由使用方应用到画布上。
-"""
+# 画布显示控制，浮在左下角。
 
 from PySide6.QtCore import Qt, QTimer, Signal, QSize
 from PySide6.QtGui import QIcon
@@ -34,7 +28,7 @@ TONE_DEBOUNCE_MS = 33
 
 
 class _VerticalTrack(QWidget):
-    """一根竖向滑条：数值、轨道与标题。"""
+    # 一根竖向滑条：数值、轨道与标题。
 
     def __init__(self, caption, tooltip, minimum, maximum, default,
                  display, parent=None):
@@ -118,7 +112,7 @@ class _VerticalTrack(QWidget):
 
 
 class CanvasDisplayPanel(QWidget):
-    """竖向显示控制：标签透明度、亮度、对比度。"""
+    # 竖向显示控制：标签透明度、亮度、对比度。
 
     label_opacity_changed = Signal(int)
     image_tone_changed = Signal(int, int)
@@ -193,10 +187,7 @@ class CanvasDisplayPanel(QWidget):
 
     @staticmethod
     def _card_bg(theme):
-        """卡片背景：在原主题底色上叠加半透明，浮在画布上不遮挡内容。
-
-        widget_bg 可能是 #RRGGBB 或 rgba(...)，统一转成带透明度的 rgba。
-        """
+        # 卡片背景：在原主题底色上叠加半透明，浮在画布上不遮挡内容。
         raw = theme.get('widget_bg', '#2b2b2b')
         alpha = 170
         try:
@@ -302,17 +293,7 @@ class CanvasDisplayPanel(QWidget):
             row._refresh_text()
 
     def _resize_to_text(self):
-        """文字变化后重算尺寸，让标题完整显示。
-
-        英文的 Brightness / Contrast 比中文的「画面亮度」「对比度」宽得多
-        （实测需要 100/80px，中文只要 40/30px），而窗口矩形不会自己变，
-        不重算就会被裁掉。
-
-        三层布局缓存都要显式失效，缺一层就白算：QLabel 换文字只更新自己，
-        _VerticalTrack 的布局缓存仍是旧值（实测 caption 需要 100 而轨道仍报
-        50），面板的根布局又是按轨道报的值算的（实测 _body 已更新到 278，
-        面板却留在 218）。只调 adjustSize() 等于按旧尺寸复原。
-        """
+        # 文字变化后重算尺寸，让标题完整显示。
         for row in (self._opacity_row, self._bright_row, self._contrast_row):
             row.updateGeometry()
             row.layout().invalidate()
@@ -330,7 +311,6 @@ class CanvasDisplayPanel(QWidget):
         if self._collapsed:
             # 收起时按图标尺寸显示，不重算；但展开时必须重算，见
             # _apply_collapsed_state —— 单靠这里 return 会漏掉
-            # 「收起状态下切语言，再展开」这条顺序。
             return
         self._resize_to_text()
         self.geometry_changed.emit()
@@ -354,7 +334,7 @@ class CanvasDisplayPanel(QWidget):
         )
 
     def _apply_collapsed_state(self):
-        """按当前 _collapsed 更新可见性与尺寸（构造时和切换时共用）。"""
+        # 按当前 _collapsed 更新可见性与尺寸（构造时和切换时共用）。
         self.setProperty("collapsed", self._collapsed)
         # 收起时只留爆炸图标：标题与滑轨区都隐藏
         self._title.setVisible(not self._collapsed)
@@ -362,7 +342,6 @@ class CanvasDisplayPanel(QWidget):
         # 收起时整卡收缩到只剩爆炸图标
         self._body.setMaximumWidth(16777215 if not self._collapsed else 0)
         if self._collapsed:
-            # 只剩图标：整卡收缩，四周留出边距避免图标被裁
             pad = 6
             self.setFixedSize(self._chevron.width() + pad * 2,
                               self._chevron.height() + pad * 2)
@@ -376,7 +355,6 @@ class CanvasDisplayPanel(QWidget):
         )
         self.style().unpolish(self)
         self.style().polish(self)
-        # 边距属于布局的一部分，必须在 _resize_to_text 之前设好，否则算出的
         # sizeHint 不含边距，展开后会比内容窄 20px。
         if self._collapsed:
             self.layout().activate()

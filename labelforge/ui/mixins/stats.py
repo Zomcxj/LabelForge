@@ -1,31 +1,22 @@
-"""主窗口的标签统计行为。"""
+# 主窗口的标签统计行为。
 
 from ...engine.paste_item import as_paste_item
 
 
 def _side_by_side(g1, g2):
-    """两个 dock 是否并排：同一行、水平不相交。"""
     v_overlap = min(g1.bottom(), g2.bottom()) - max(g1.top(), g2.top())
     x_disjoint = g1.right() < g2.left() or g2.right() < g1.left()
     return x_disjoint and v_overlap > min(g1.height(), g2.height()) * 0.5
 
 
 def _stacked(g1, g2):
-    """两个 dock 是否上下堆叠：同一列、垂直不相交。"""
     h_overlap = min(g1.right(), g2.right()) - max(g1.left(), g2.left())
     y_disjoint = g1.bottom() < g2.top() or g2.bottom() < g1.top()
     return y_disjoint and h_overlap > min(g1.width(), g2.width()) * 0.5
 
 
 def _equalize_dock_sizes(host, docks, last_norm, qt):
-    """同一行的 dock 等宽（1:1）；单列时等高。
-
-    `last_norm` 记的是上一次观察到的宽度组合，用来挡住「布局还没生效、
-    又读到同一份旧几何」造成的重复 resizeDocks。不能按目标宽度记：把一行
-    拖成 200/400 时平均值还是原来的 300，会被判成「已经归一化过」而永远
-    跳过，这一行再也回不到 1:1。读到已均衡就删掉记录，
-    下次再拖偏仍能纠正。
-    """
+    # 同一行的 dock 等宽（1:1）；单列时等高。
     if len(docks) < 2:
         return
     try:
@@ -59,10 +50,8 @@ def _equalize_dock_sizes(host, docks, last_norm, qt):
         host.resizeDocks([dock for dock, _ in row],
                          [width] * len(row), qt.Horizontal)
 
-    # 每一列的 dock 等高（1:1）。
-    # 这一分支原先只在「四个 dock 全部堆成一列」时才生效，而默认排布是
-    # 2×2（左列 class/size，右列 iou/aspect），于是同一列上下两个图表被拖成
-    # 1:2 / 2:1 后再也没人纠正。
+    # 每一列的 dock 等高（1:1）。默认排布是 2×2（左列 class/size，右列
+    # iou/aspect），同一列上下两个图表被拖成 1:2 / 2:1 后要能纠正回来。
     columns = []
     for dock, g in items:
         placed = False
@@ -91,7 +80,7 @@ def _equalize_dock_sizes(host, docks, last_norm, qt):
 
 class StatsMixin:
     def _get_session_labels(self):
-        """收集当前打开文件夹中用于共享色板的全部标签。"""
+        # 收集当前打开文件夹中用于共享色板的全部标签。
         labels = [box.get('label', '') for boxes in self.detection_boxes_dict.values() for box in boxes]
         labels.extend(box.get('label', '') for box in self.detection_boxes)
         labels.extend(as_paste_item(entry).label for entry in self.canvas_items)
@@ -102,7 +91,7 @@ class StatsMixin:
         return labels
 
     def _get_session_paste_stats(self):
-        """按图片聚合当前会话的贴图标签。"""
+        # 按图片聚合当前会话的贴图标签。
         stats = {}
         for idx in range(len(self.background_images)):
             items = self.canvas_items if idx == self.current_background_index else self.canvas_items_dict.get(idx, [])
@@ -113,7 +102,6 @@ class StatsMixin:
         return stats
 
     def _collect_bg_stats_for_dialog(self):
-        """背景标签计数：缓存新鲜时直接用，否则按磁盘加内存重建。"""
         cached = getattr(self, '_cached_bg_label_stats', None) or []
         current_path = getattr(self, '_memory_background_path', '') or ''
         cache_path = getattr(self, '_cached_bg_label_stats_path', '') or ''
@@ -157,7 +145,6 @@ class StatsMixin:
         return bg_stats
 
     def _collect_bg_label_tasks_for_dialog(self):
-        """{label: [task,...]} 用于统计界面「框类型」列。"""
         from ...core.utils import shape_task_type
         cached = getattr(self, '_cached_bg_label_stats', None) or []
         tasks = {}
@@ -169,7 +156,6 @@ class StatsMixin:
                 continue
             for t in item.get('tasks') or []:
                 tasks.setdefault(label, set()).add(t)
-        # 实时内存框（改名/新建后缓存可能滞后）
         for boxes in list(getattr(self, 'detection_boxes_dict', {}).values()) + [getattr(self, 'detection_boxes', [])]:
             for box in boxes or []:
                 if not isinstance(box, dict):
@@ -180,12 +166,7 @@ class StatsMixin:
         return {label: sorted(ts) for label, ts in tasks.items()}
 
     def _cache_bg_stats(self, counts, tasks):
-        """把扫描结果写回统计缓存（`_cached_bg_label_stats`）。
-
-        沿用与 `_collect_bg_stats_for_dialog()` 相同的条目结构，这样重命名/改色
-        走的 `_reload_stats_bg_table()` 读到的是同一份数据，不会出现「表格显示的
-        是扫描结果、重命名后却退回旧缓存」。
-        """
+        # 把扫描结果写回统计缓存（`_cached_bg_label_stats`）。
         rows = [
             {'label': label, 'count': count,
              'color': self.get_label_color(label),
@@ -198,12 +179,7 @@ class StatsMixin:
         self._dataset_stats_dirty = False
 
     def _cached_bg_stats_only(self):
-        """只读内存缓存的背景标签计数；不做任何磁盘扫描。
-
-        统计弹窗现在先弹窗、再后台扫描（见 `_show_label_stats`）。首次打开时
-        这份缓存通常还没建立，返回空表、由后台扫描填充；已经有缓存时（列表已
-        扫过一轮）立刻显示，用户不用等。
-        """
+        # 只读内存缓存的背景标签计数；不做任何磁盘扫描。
         cached = getattr(self, '_cached_bg_label_stats', None) or []
         out = {}
         for item in cached:
@@ -219,7 +195,6 @@ class StatsMixin:
         return out
 
     def _cached_bg_tasks_only(self):
-        """只读内存缓存里的「框类型」；与 `_cached_bg_stats_only()` 配套。"""
         cached = getattr(self, '_cached_bg_label_stats', None) or []
         tasks = {}
         for item in cached:
@@ -233,17 +208,12 @@ class StatsMixin:
         return tasks
 
     def _start_stats_scan(self, on_done, on_error=None):
-        """后台扫一遍数据集，完成后回主线程调 `on_done(counts, tasks)`。
-
-        数据集为空时同步回一次空结果（不必起线程）。同一时刻只允许一个统计
-        扫描：新的会先请掉上一个，避免用户连点两次时两组结果互相覆盖。
-        """
+        # 后台扫一遍数据集，完成后回主线程调 `on_done(counts, tasks)`。
         previous = getattr(self, '_stats_scan_worker', None)
         if previous is not None:
             try:
                 previous.requestInterruption()
             except Exception as exc:
-                # 中断失败会让上一次扫描的 worker 继续跑，两组结果可能互相覆盖
                 from ...core.exception_hook import _write_log
                 _write_log(f"中断上一次统计扫描失败: {exc}")
             self._stats_scan_worker = None
@@ -269,7 +239,7 @@ class StatsMixin:
         worker.deleteLater()
 
     def _show_label_stats(self):
-        """显示标签统计弹窗"""
+        # 显示标签统计弹窗。
         self._close_health_worker()
         from PySide6.QtWidgets import (
             QDialog, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem,
@@ -331,11 +301,7 @@ class StatsMixin:
         from PySide6.QtWidgets import QMainWindow
 
         class _DockHost(QMainWindow):
-            """dock 容器：尺寸稳定后重新应用左右比例。
-
-            resizeEvent 触发时 QMainWindow 的 dock 布局尚未完成，直接
-            resizeDocks 会被随后的布局覆盖；排到事件循环下一轮再应用。
-            """
+            # dock 容器：尺寸稳定后重新应用左右比例。
 
             def resizeEvent(self, event):
                 parent_resize = getattr(super(), 'resizeEvent', None)
@@ -369,15 +335,13 @@ class StatsMixin:
         central_layout.setContentsMargins(0, 0, 0, 0)
         host.setCentralWidget(central)
         layout.addWidget(host)
-        # 先在 UI 线程取内存缓存（有的话就是现成的，立刻显示），磁盘扫描交给
-        # 后台线程：原先 `_collect_bg_stats_for_dialog()` 会在主线程把每个
-        # sidecar json 解析两遍，数据集一大就要好几秒。现在弹窗先出来，
-        # 扫描完成再填充。
+        # 先在 UI 线程取内存缓存（有的话立刻显示），磁盘扫描交给后台线程，
+        # 弹窗先出来、扫描完成再填充；在主线程逐个解析标注文件会让数据集一大
+        # 就卡好几秒。
         bg_stats = self._cached_bg_stats_only()
         bg_tasks = {}
         bg_table = QTableWidget(len(bg_stats), 4)
         bg_table.setHorizontalHeaderLabels([tr("类别"), tr("数量"), tr("框类型"), tr("颜色")])
-        # 四列等分会让「类别」被截断成 `traffic ...`，而「框类型」几乎永远
         # 是同一个 det 却占同样宽度。改成分列设宽度。
         _bg_header = bg_table.horizontalHeader()
         _bg_header.setSectionResizeMode(0, QHeaderView.Stretch)
@@ -390,7 +354,6 @@ class StatsMixin:
         bg_table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed | QAbstractItemView.SelectedClicked)
 
         def _fill_bg_table(stats, tasks):
-            """把（可能来自后台的）结果填进表里；可反复调用（扫描完再填一次）。"""
             bg_table.blockSignals(True)
             bg_table.setRowCount(len(stats))
             for row, (label, count) in enumerate(
@@ -415,13 +378,6 @@ class StatsMixin:
             bg_table.blockSignals(False)
 
         def _mark_bg_scanning():
-            """扫描期间的空态：不加假行，改用总计标签说一句「正在统计…」。
-
-            早先试过在表里插一行「正在统计…」，但那行会被「背景表求和」看到
-            （总计标签与表是同源的，测试也这么钉），于是出现 `int('')` 之类的
-            口径错位。背景表本身保持真正的空（0 行、求和为 0），加载中这件事由
-            总计标签表达。
-            """
             bg_table.blockSignals(True)
             bg_table.setRowCount(0)
             bg_table.blockSignals(False)
@@ -443,7 +399,6 @@ class StatsMixin:
             # 故意不拦重名：改成已存在的标签 = 把这一类合并进那一类
             # （例如把 `drone` 并进 `Drone`）。底层 `rename_detection_label`
             # 本来就支持合并——它显式取 `target_exists`，把两组的框合到一起、
-            # 数量相加、保留目标颜色。挡一道「重名就弹回原名」会让改名的操作
             # 在统计窗口里完全失效。
             if self.label_manager.rename_detection_label(old_label, new_label):
                 item.setData(QtCore.UserRole, new_label)
@@ -499,8 +454,6 @@ class StatsMixin:
                 paste_table.blockSignals(False)
                 return
             # 与背景图表同一口径：不拦重名，重名走底层合并（`rename_paste_label`
-            # 会把旧名的全部项改成新名并归并颜色）。两处必须一致，否则会出现
-            # 「背景图能合并、贴图不能合并」这种不一致状态。
             if self.label_manager.rename_paste_label(old_label, new_label, rewrite_disk=True):
                 self._health_scan_generation = getattr(self, '_health_scan_generation', 0) + 1
                 # 必须重建整张表，不能只改当前行：改名到已存在的标签是
@@ -540,13 +493,8 @@ class StatsMixin:
             dialog, bg_count=sum(bg_stats.values()),
             paste_count=sum(paste_stats.values()))
 
-        # 立刻显示弹窗，再后台扫盘填充背景表：扫描期间先摆一句「正在统计…」，
-        # 免得对着空表以为没数据。`exec_()` 之前就起线程，弹窗一出来扫描
         # 已经在跑了。
         def _on_stats_ready(counts, tasks):
-            # 结果一律先落缓存（重命名/改色走的是同一份缓存），再决定要不要刷新表格。
-            # 不能用 `dialog.isVisible()` 当「是否已关掉」的判据：首帧
-            # 还没来得及显示时它就是 False，那样表格会永远停在「正在统计…」。
             # 关掉弹窗的信号是 `finished`（见下方 _on_closed）。
             self._cache_bg_stats(counts, tasks)
             if getattr(dialog, '_stats_closed', False):
@@ -579,20 +527,13 @@ class StatsMixin:
         dialog.exec_()
 
     def _update_stats_total_label(self, dialog, bg_count=None, paste_count=None):
-        """更新统计弹窗底部总计标签。
-
-        计数来源：背景 = 统计缓存 `_cached_bg_stats_only()`（与背景表同源，
-        勿传 payload 的 annot 计数，它排除贴图/关键点；缓存未建立时按 0，
-        后台扫描完成会再刷）；贴图 = payload 整库统计优先，缺省回退会话内存
-        `_get_session_paste_stats()`。
-        """
+        # 更新统计弹窗底部总计标签。
         from ..i18n import t as tr
         label = getattr(dialog, '_total_label', None)
         if label is None:
             return
         if not isinstance(bg_count, int) or isinstance(bg_count, bool):
             # 用缓存而不是 `_collect_bg_stats_for_dialog()`：后者会同步扫盘，
-            # 正是这里要避免的那件事。这里只是补一个缺省值，缓存没有就按 0 算，
             # 后台扫描完成时 `_on_stats_ready` 会带着真实数字再刷一次。
             cached = self._cached_bg_stats_only()
             bg_count = sum(cached.values())
@@ -604,7 +545,7 @@ class StatsMixin:
         )
 
     def _close_health_worker(self):
-        """中断并清理健康扫描 worker。"""
+        # 中断并清理健康扫描 worker。
         worker = getattr(self, '_health_worker', None)
         self._health_worker = None
         if worker is not None:
@@ -613,19 +554,16 @@ class StatsMixin:
                     worker.requestInterruption()
                     worker.wait(3000)
                 if worker.isRunning():
-                    # 超时未停：先断开信号再丢引用，避免 worker 向已销毁的弹窗发结果
                     try:
                         worker.health_ready.disconnect()
                     except (RuntimeError, TypeError):
                         # 信号本就没连或已断开，正常情况
                         pass
             except Exception as exc:
-                # 停不掉 worker 会残留后台线程，下次统计可能读到旧结果
                 from ...core.exception_hook import _write_log
                 _write_log(f"停止统计扫描 worker 失败: {exc}")
 
     def _build_health_section(self, dialog, layout):
-        """构建「数据集健康」区：4 个可拖拽 dock 面板 + 建议，切换标签页切换数据源。"""
         from PySide6.QtWidgets import QLabel
 
         from ..i18n import t as tr
@@ -652,8 +590,8 @@ class StatsMixin:
 
         self._build_health_docks(dialog, charts)
 
-        # 建议是这一整块里最该被看到的结论，却原来和数据源混在一行、
-        # 用的是普通文字色。改成独立一行、加粗、套 warning 色。
+        # 建议是这一整块里最该被看到的结论：独立一行、加粗、套 warning 色，
+        # 不与数据源挤在同一行。
         advice_label = QLabel(f"⚠ {tr('建议')}: {tr('正在分析')}")
         advice_label.setWordWrap(True)
         advice_label.setStyleSheet(
@@ -680,7 +618,7 @@ class StatsMixin:
         self._start_health_scan(dialog, charts, source_label, advice_label)
 
     def _create_health_charts(self):
-        """四个图表控件，按 key 索引。"""
+        # 四个图表控件，按 key 索引。
         from ..widgets.health_charts import HealthBarChart
 
         return {
@@ -689,11 +627,6 @@ class StatsMixin:
         }
 
     def _build_health_docks(self, dialog, charts):
-        """把四个图表放进可拖拽 dock；宿主不支持 dock 时就地退回。
-
-        布局：2×2，左列 class/size，右列 iou/aspect。拖动重排后自动恢复
-        行内等宽，并让右侧图表区保持占窗口 2/3。
-        """
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QDockWidget, QLabel, QVBoxLayout, QWidget
 
@@ -740,26 +673,14 @@ class StatsMixin:
         self._install_health_dock_titlebar(dialog, host)
 
     def _install_health_dock_layout(self, dialog, host):
-        """右侧图表区占 2/3，并为拖动重排装上防抖的等宽归一化。"""
+        # 右侧图表区占 2/3，并为拖动重排装上防抖的等宽归一化。
         from PySide6.QtCore import QEvent, QObject, Qt
 
         d = dialog._health_docks
         last_norm = {}
 
         def apply_ratio():
-            """右侧图表区占窗口 2/3，左侧表格区占 1/3。
-
-            不能在此同步调用 normalize：resizeDocks 的结果要等下一轮布局才
-            反映到 dock.width()，此时读到的是旧宽度，归一化会用旧平均值再次
-            resizeDocks，把刚设好的比例覆盖掉。行内等宽由 dockLocationChanged
-            触发的防抖归一化负责。
-
-            只在 class/iou 仍并排时应用：用户若把面板重排成上下堆叠，
-            resizeDocks 会按行分别改宽度，把重排结果弄乱。
-
-            已经到位就不再 resize：这个函数会在归一化之后被再调一次，反复
-            resizeDocks 会持续产生 Resize 事件，自激成一个转不停的定时器循环。
-            """
+            # 右侧图表区占窗口 2/3，左侧表格区占 1/3。
             total = host.width()
             if total <= 0 or not d:
                 return
@@ -797,8 +718,6 @@ class StatsMixin:
             else:
                 normalize()
 
-        # 拖分隔条只改几何、不发 dockLocationChanged，光靠那个信号的话「同一列
-        # 上下两个图表被拖成 1:2」永远等不到纠正。监听面板自身的 Resize/Move，
         # 拖动停手 120ms 后归一化。归一化自己引起的 resize 也会走到这里，但那时
         # 几何已经均衡，normalize 会直接空跑，不会自激。
         class _DockGeometryFilter(QObject):
@@ -824,12 +743,7 @@ class StatsMixin:
                 signal.connect(schedule_normalize)
 
     def _install_health_dock_titlebar(self, dialog, host):
-        """浮动 dock 是独立顶层窗口，原生标题栏不受弹窗 QSS 控制。
-
-        拖动中 Qt 会重建顶层窗口（WinIdChange 多次触发），而
-        topLevelChanged 只在最初触发一次且此时 winId 还是旧句柄，
-        所以监听 WinIdChange/Show，每次都用当前 winId 重设深色。
-        """
+        # 浮动 dock 是独立顶层窗口，原生标题栏不受弹窗 QSS 控制。
         from PySide6.QtCore import QEvent, QObject
 
         from ..theme import ThemeManager
@@ -858,7 +772,7 @@ class StatsMixin:
 
     def _render_health_source(self, dialog, charts, source_label,
                               advice_label, source, payload=None):
-        """把某一路数据源（背景图 / 贴图）画进四个图表与建议行。"""
+        # 把某一路数据源（背景图 / 贴图）画进四个图表与建议行。
         from ..i18n import t as tr
 
         payload = payload if payload is not None else dialog._health_payload
@@ -906,7 +820,7 @@ class StatsMixin:
             for a in advice))
 
     def _start_health_scan(self, dialog, charts, source_label, advice_label):
-        """起后台 worker 算健康度；关掉弹窗就停。"""
+        # 起后台 worker 算健康度；关掉弹窗就停。
         from ...engine.dataset_health import DatasetHealthWorker
 
         self._close_health_worker()
@@ -951,7 +865,7 @@ class StatsMixin:
         dialog.finished.connect(lambda *_a: self._close_health_worker())
 
     def _reload_stats_bg_table(self, bg_table, dialog):
-        """改名或改色之后，用实时缓存重建统计窗口的背景表。"""
+        # 改名或改色之后，用实时缓存重建统计窗口的背景表。
         from PySide6.QtWidgets import QTableWidgetItem, QPushButton
         from PySide6.QtCore import Qt as QtCore
         bg_stats = self._collect_bg_stats_for_dialog()
@@ -977,7 +891,7 @@ class StatsMixin:
         bg_table.blockSignals(False)
 
     def _reload_stats_paste_table(self, dialog, class_dist):
-        """用整库贴图统计重建贴图表格（worker payload 到达后调用）。"""
+        # 用整库贴图统计重建贴图表格（worker payload 到达后调用）。
         from PySide6.QtWidgets import QTableWidgetItem, QPushButton
         from PySide6.QtCore import Qt as QtCore
         table = getattr(dialog, '_paste_table', None)
@@ -1004,12 +918,7 @@ class StatsMixin:
         table.blockSignals(False)
 
     def _reload_stats_paste_table_from_session(self, table, dialog):
-        """按当前会话的贴图标签重建贴图表（改名/合并后调用）。
-
-        与 `_reload_stats_paste_table`（吃 worker 的 `class_dist`）分开：改名的
-        时候手上没有 worker payload，数据源就是 `canvas_items_dict` 里的贴图
-        标签，`_get_session_paste_stats()` 已经在按这个聚合了。
-        """
+        # 按当前会话的贴图标签重建贴图表（改名/合并后调用）。
         from PySide6.QtWidgets import QTableWidgetItem, QPushButton
         from PySide6.QtCore import Qt as QtCore
         stats = self._get_session_paste_stats()
@@ -1039,7 +948,7 @@ class StatsMixin:
         )
 
     def _change_label_color(self, label, parent, color_button=None):
-        """修改指定类别的颜色。"""
+        # 修改指定类别的颜色。
         from ...core import config_manager
         from PySide6.QtGui import QColor
         from ..dialog_helpers import ThemedColorDialog

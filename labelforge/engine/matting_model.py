@@ -1,7 +1,4 @@
-"""抠图模型适配：预设规格、ONNX 会话、基准测试。
-
-onnxruntime 与 opencv 都在用到时才导入：本模块本身不依赖它们即可导入与测试。
-"""
+# 抠图模型适配：预设规格、ONNX 会话、基准测试。
 
 import os
 import time
@@ -12,8 +9,6 @@ from ..core.config import MATTING_CONFIG
 
 
 #: 预设规格。mean/std 为 0~255 像素归一化后的均值与标准差。
-#: 只支持一套抠图模型：多预设会让「权重路径 + 预设」两张表不一致就报错，
-#: 而用户实际只需要一个能用的模型。
 MATTING_PRESETS = {
     # BRIA RMBG-1.4：U2Net 系架构，CPU 上单张约 2 秒，权重为非商用许可
     "rmbg14": {
@@ -23,7 +18,6 @@ MATTING_PRESETS = {
     },
 }
 
-#: 权重的官方下载地址与校验值（设置页「下载权重」用）。
 #: 镜像地址，直连 huggingface.co 在部分网络下不通；文件与官方 onnx/model.onnx 一致。
 WEIGHT_DOWNLOAD = {
     "rmbg14": {
@@ -39,7 +33,6 @@ WEIGHT_DOWNLOAD = {
 #: 权重的约定目录。
 #: 不能用 __file__ 往上推：打包后 __file__ 落在 PyInstaller 的临时解压目录
 #: （%TEMP%\_MEIxxxxx\...）里，进程一退出整棵目录就被删掉，下载好的权重
-#: 下次启动就没了。改挂到用户目录，与配置文件 ~/.labelforge.json 同级。
 def default_model_dir():
     return os.path.join(os.path.expanduser("~"), ".labelforge", "models")
 
@@ -48,16 +41,11 @@ MODEL_DIR = default_model_dir()
 
 
 def preset_weight_path(preset, model_dir=None):
-    """预设权重在约定目录里的路径；只拼路径，不检查文件是否存在。"""
     return os.path.join(model_dir or MODEL_DIR, f"{preset}.onnx")
 
 
 class MattingModel:
-    """单张裁块的抠图推理。
-
-    实例化只做参数校验，不读权重、不建 session；第一次推理才加载。
-    `session` 可注入替身，用来在没有权重文件的环境里验证前后处理链路。
-    """
+    # 单张裁块的抠图推理。
 
     def __init__(self, model_path=None, preset=None, input_size=None,
                  threads=None, session=None):
@@ -110,7 +98,7 @@ class MattingModel:
         return self._session
 
     def preprocess(self, rgb):
-        """RGB uint8 -> NCHW float32。"""
+        # RGB uint8 -> NCHW float32。
         import cv2
         size = self.spec["input_size"]
         image = np.asarray(rgb)[..., :3]
@@ -120,7 +108,7 @@ class MattingModel:
         return np.expand_dims(np.transpose(data, (2, 0, 1)), axis=0)
 
     def predict(self, rgb):
-        """RGB uint8 -> 原尺寸的 alpha（0~1 float32）。"""
+        # RGB uint8 -> 原尺寸的 alpha（0~1 float32）。
         import cv2
         from .matting import alpha_from_output
         session = self._ensure_session()
@@ -136,7 +124,7 @@ class MattingModel:
         return alpha.astype(np.float32)
 
     def benchmark(self, rgb, runs=3):
-        """跑 runs 次取中位数耗时（秒）。"""
+        # 跑 runs 次取中位数耗时（秒）。
         timings = []
         for _ in range(max(1, int(runs))):
             started = time.perf_counter()

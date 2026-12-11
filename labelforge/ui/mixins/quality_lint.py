@@ -1,4 +1,4 @@
-"""标注质检 UI：按钮入口、后台扫描生命周期、双击跳图、忽略误报。"""
+# 标注质检 UI：按钮入口、后台扫描生命周期、双击跳图、忽略误报。
 from ..i18n import t as tr
 
 _LINT_REFRESH_MAX_IMAGES = 64
@@ -19,7 +19,6 @@ class QualityLintMixin:
         config_manager.save_all(lint_ignored_rules=self._lint_ignored_rules)
 
     def _filtered_lint_result(self, result, rules):
-        """按忽略规则过滤结果：汇总计数必须重建（否则整类忽略后残留旧计数）。"""
         from ...engine.quality_lint import filter_ignored_issues, summarize_issues
         filtered = filter_ignored_issues(result.get('issues') or [], rules)
         summary = {k: 0 for k in (result.get('summary') or {})}
@@ -36,7 +35,6 @@ class QualityLintMixin:
         if not getattr(self, 'background_images', None):
             self.status_label.setText(tr("请先加载数据集"))
             return
-        # 已开过质检弹窗先关掉，避免重复弹窗（旧弹窗结果过期仍可跳图/删除）
         self._close_lint_dialog()
         self._lint_refresh_pending = set()
         self._lint_refresh_full = False
@@ -79,11 +77,7 @@ class QualityLintMixin:
         dialog.show()
 
     def _mark_lint_tiny_keep(self, dialog, issues):
-        """标记保留：写 flags.tiny_keep 到 sidecar 与内存，再把问题从弹窗移走。
-
-        与「忽略」不同，豁免跟着框走（存在 JSON 里），框改尺寸仍生效；
-        磁盘与内存必须一起改，否则已加载图重扫时以内存为准，豁免不生效。
-        """
+        # 标记保留：写 flags.tiny_keep 到 sidecar 与内存，再把问题从弹窗移走。
         issues = [i for i in (issues or []) if i.get('kind')]
         if not issues:
             return
@@ -112,7 +106,7 @@ class QualityLintMixin:
         self.status_label.setText(text)
 
     def _ignore_lint_issue(self, dialog, issue, scope):
-        """记录忽略规则：scope='kind' 整类忽略，'item' 仅此 detail。"""
+        # 记录忽略规则：scope='kind' 整类忽略，'item' 仅此 detail。
         kind = issue.get('kind')
         if not kind:
             return
@@ -136,7 +130,7 @@ class QualityLintMixin:
         self.status_label.setText(text)
 
     def _ignore_lint_issues(self, dialog, issues):
-        """多选忽略：每条记录 detail 规则。"""
+        # 多选忽略：每条记录 detail 规则。
         issues = [i for i in (issues or []) if i.get('kind') and i.get('detail')]
         if not issues:
             return
@@ -161,7 +155,6 @@ class QualityLintMixin:
             try:
                 if worker.isRunning():
                     worker.requestInterruption()
-                    # 等 worker 退出，避免销毁运行中的线程/向已关闭弹窗发信号
                     worker.wait(5000)
             except Exception:
                 pass
@@ -169,7 +162,6 @@ class QualityLintMixin:
             self._lint_worker = None
 
     def _close_lint_dialog(self):
-        """关闭质检弹窗并中断扫描（切数据集/关窗时避免旧结果跳错图）。"""
         self._cleanup_lint_worker()
         dialog = getattr(self, '_lint_dialog', None)
         self._lint_dialog = None
@@ -180,7 +172,7 @@ class QualityLintMixin:
                 pass
 
     def _notify_lint_boxes_changed(self, index=None):
-        """标注变化后实时刷新质检弹窗中该图的问题（去抖 250ms）。"""
+        # 标注变化后实时刷新质检弹窗中该图的问题（去抖 250ms）。
         dialog = getattr(self, '_lint_dialog', None)
         if dialog is None:
             return
@@ -222,7 +214,7 @@ class QualityLintMixin:
             self._flush_lint_refresh()
 
     def _flush_lint_refresh(self):
-        """对去抖收集到的图做单图重扫并刷新弹窗；积压过多时整库重扫一次。"""
+        # 对去抖收集到的图做单图重扫并刷新弹窗；积压过多时整库重扫一次。
         pending = getattr(self, '_lint_refresh_pending', None)
         full = getattr(self, '_lint_refresh_full', False)
         if not pending and not full:
@@ -269,11 +261,7 @@ class QualityLintMixin:
 
     def _maybe_advance_lint_issue(self, dialog=None, refreshed_indexes=None,
                                   set_status=True):
-        """当前图问题清空后，自动切到下一张仍有问题的图（按索引顺序，末尾回绕）。
-
-        判断依据是表格当前可见问题（已筛选），这样筛选某类问题时，
-        当前图该类问题清完即跳，不会因其它类问题卡住。
-        """
+        # 当前图问题清空后，自动切到下一张仍有问题的图（按索引顺序，末尾回绕）。
         if getattr(self, '_busy', False):
             return False
         dialog = dialog or getattr(self, '_lint_dialog', None)
@@ -323,10 +311,6 @@ class QualityLintMixin:
         return True
 
     def _cleanup_delete_worker(self):
-        """关闭窗口前中断并等待删除 worker，避免销毁运行中的线程。
-
-        仍在运行（超时）时返回 False，调用方应推迟关闭。
-        """
         worker = getattr(self, '_delete_worker', None)
         if worker is None:
             return True
@@ -345,7 +329,7 @@ class QualityLintMixin:
         return True
 
     def _delete_cross_label_overlaps(self, dialog, selected, target_label):
-        """右键删除：只删选中问题里目标类的重叠框（仅涉及图）。"""
+        # 右键删除：只删选中问题里目标类的重叠框（仅涉及图）。
         target_label = str(target_label or '').strip()
         selected = [i for i in (selected or [])
                     if i.get('kind') == 'cross_label_overlap']
@@ -404,7 +388,6 @@ class QualityLintMixin:
         self._delete_worker = worker
         self._delete_progress = progress
         self._busy = True
-        # 删除 worker 后台改写 sidecar：期间主线程保存/切图一律拒绝，避免并发写坏 JSON
         self._lint_removal_busy = True
         worker.start()
 
@@ -453,7 +436,7 @@ class QualityLintMixin:
         self.status_label.setText(text)
 
     def _sync_boxes_after_delete(self, removed_boxes):
-        """把删除结果同步到内存：已加载图移除对应框并刷新画布/统计。"""
+        # 把删除结果同步到内存：已加载图移除对应框并刷新画布/统计。
         from ...engine.quality_lint import box_signature
         boxes_dict = getattr(self, 'detection_boxes_dict', None)
         if not isinstance(boxes_dict, dict):
@@ -482,7 +465,7 @@ class QualityLintMixin:
         if not changed_indexes:
             return
         # 跨类删除是已确认的不可逆操作（见 _delete_cross_label_overlaps 提示）。
-        # 撤销栈里还留着删除前的快照，Ctrl+Z 会把删掉的框复活并在下次保存写回盘。
+        # 撤销栈仍保留删除前的快照，Ctrl+Z 会让已删除的框重新出现并在下次保存写回磁盘。
         undo_manager = getattr(self, 'undo_manager', None)
         if undo_manager is not None and hasattr(undo_manager, 'clear'):
             try:
@@ -506,7 +489,7 @@ class QualityLintMixin:
             self.update_file_count()
 
     def _jump_to_lint_issue(self, issue):
-        """双击问题行：切图并选中问题框（删除 worker 改写 sidecar 期间禁止切图）。"""
+        # 双击问题行：切图并选中问题框（删除 worker 改写 sidecar 期间禁止切图）。
         if getattr(self, '_lint_removal_busy', False):
             return
         index = issue.get('image_index')

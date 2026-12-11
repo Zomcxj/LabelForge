@@ -1,6 +1,4 @@
-"""
-Canvas 交互混入 - 鼠标/键盘事件入口、拖拽、缩放
-"""
+# Canvas 交互混入 - 鼠标/键盘事件入口、拖拽、缩放。
 import os
 from PySide6.QtCore import Qt, QRectF, QUrl, QMimeData
 from PySide6.QtGui import QDrag
@@ -13,44 +11,27 @@ from .canvas_menu import CanvasMenuMixin
 from .hit_test import (box_hit_by_cursor, canvas_rect_of,
                        canvas_rect_of_bounds, iter_boxes_by_hit_priority)
 
-# 画布上「按住拖动 = 把当前图拖出去」的触发阈值（像素）。
 # 与背景图列表 `DragOutListWidget` 的 20px 一致：两边是同一个功能，
-# 阈值需保持相同。留点余量是为了避开手抖与单击。
 _DRAG_OUT_THRESHOLD = 20
 
 
 class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
-    """Canvas 交互混入类 - 事件入口 + 通用操作"""
+    # Canvas 交互混入类 - 事件入口 + 通用操作。
 
     # ---------- 区域绘制 ----------
 
     def _notify_region_changed(self):
-        """区域增删/落笔后通知编辑器（状态栏、面板区域列表要跟着刷）。"""
+        # 区域增删/落笔后通知编辑器（状态栏、面板区域列表要跟着刷）。
         editor = getattr(self, '_editor', None)
         handler = getattr(editor, '_on_region_changed', None)
         if callable(handler):
             handler()
 
     def _region_draw_armed(self):
-        """当前的「区域绘制态」还算数吗。
-
-        判据是有没有被入口 arm 过：右键菜单的「添加区域（矩形/多边形）」、
-        或范围面板上的「添加区域」按钮，都会经 `_start_add_region*()` 打个
-        `_region_draw_armed_flag`。
-
-        这样判而不是「模式对不对」，因为绘制态的残留和模式切换无关：从贴图
-        模式切到标注模式、或面板关掉时忘了复位，`is_drawing_region` 都会留在
-        True。那时若照旧放行，之后每一个左键都被当成「继续画区域」，用户会看到
-        「切到标注模式后画不了标注框，反而冒出一个区域」。
-
-        在 `_reset_region_drawing_state()` / `_cancel_region_drawing()` 里清标记，
-        所以画完一个就自动失效（「点一下画一个」）。
-        """
         return bool(getattr(self, '_region_draw_armed_flag', False)
                     or self._is_paste_mode())
 
     def _box_visible(self, box):
-        """框是否通过任务/分组筛选（未启用筛选则全部可见）。"""
         from ..core.utils import box_visible
         return box_visible(self._editor, box)
 
@@ -149,17 +130,12 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
             self._drag_out_pending = False
             return
 
-        # 「准备拖出复制」只在该次按下没抓到任何东西时才挂起：
-        # 抓到标注框/贴图/区域说明用户是在编辑，不是要往外拖文件。
         # 判据放在点击之后：`_handle_background_click` 等要等点击处理完
-        # 才知道有没有真的抓起来（按在图上就会进入画布拖动）。
         #
-        # 图有没有被缩放决定这次拖动是「拖出文件」还是「平移画布」：
         # - 图没缩放（自适应）：按在图上拖动 = 把这张图拖出去。注意拖出的
-        #   判定要早于平移，否则按在图上会先被判成平移，拖出永远挂不起来。
         # - 图已手动缩放：拖动 = 平移画布，不拖出。放大后要挪动看细节，
         #   这时候弹文件是干扰。
-        # - 复制关掉：一律平移，与以前逐字一致。
+        # - 复制关掉：一律平移。
         copy_on = bool(getattr(self._editor, '_canvas_image_copy_enabled', False))
         press_on_image = self._press_is_on_background(mouse_pos)
         zoomed = bool(getattr(self, 'is_manual_scale', False))
@@ -173,7 +149,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         if grabbed:
             self._drag_out_pending = False
         elif copy_on and press_on_image and not zoomed:
-            # 没缩放 = 用户的意图是「把这张图拖出去」，平移让位。
             self.is_dragging_background = False
             self._drag_out_pending = True
         else:
@@ -182,19 +157,12 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
                 and copy_on
                 and not zoomed
                 and self.find_item_at_position(mouse_pos) is None
-                # 这里问的是「有没有东西挡着」，与能否编辑无关，所以要算上
                 # 已锁定的区域：锁定的区域也是区域，压在它上面往外拖不该弹文件。
                 and self._region_at(mouse_pos, include_locked=True) is None
             )
-        # 记下起点：`mouseMoveEvent` 靠与它的距离判断该不该拖出。
         self._drag_out_start = mouse_pos if self._drag_out_pending else None
 
     def _press_is_on_background(self, mouse_pos):
-        """这次按下是否落在图片本身上（而不是图外的空白）。
-
-        拖出复制只对「拖这张图」有意义；点在图外空白处（画布的留白）仍按老
-        规矩处理，免得在空白处拖动也弹出一个文件。
-        """
         if self._editor.current_background is None:
             return False
         rect = self.get_background_rect()
@@ -251,9 +219,8 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         self._clear_selection()
 
     def _handle_region_click(self, mouse_pos):
-        """区域编辑入口：顶点/手柄→缩放，边上→插点，内部→拖动。"""
+        # 区域编辑入口：顶点/手柄→缩放，边上→插点，内部→拖动。
         # 平时只在贴图模式编辑区域；但范围面板开着时例外：面板开着时
-        # 画布通常停在标注模式（正在审标注），此时也要允许调区域。
         # 判据与滚轮缩放共用 `_region_editable()`，保证两处不会各说各话。
         if not self._region_editable():
             return False
@@ -305,7 +272,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         return True
 
     def _region_polygon_edge_at(self, mouse_pos):
-        """返回鼠标附近的区域多边形边 (region_index, vertex_index, image_point)。"""
+        # 返回鼠标附近的区域多边形边 (region_index, vertex_index, image_point)。
         from ..engine.shape_io import point_line_distance
         regions = self._active_regions()
         if not regions:
@@ -467,12 +434,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         self.update()
 
     def _compute_region_resize_box(self, x, y, w, h, dx, dy, min_size):
-        """按当前拖拽手柄计算新的 bbox（夹紧背景与最小尺寸）。
-
-        四角 `tl/tr/bl/br` 改两个方向，四边 `t/b/l/r` 只改一个方向——与
-        检测框的 `_resize_box` 同构，差别只在最小尺寸取自
-        `REGION_CONFIG['min_size']` 而不是写死的 10。
-        """
+        # 按当前拖拽手柄计算新的 bbox（夹紧背景与最小尺寸）。
         bg = self._editor.current_background
         max_w = max(min_size, bg.width() - x) if bg else None
         max_h = max(min_size, bg.height() - y) if bg else None
@@ -520,7 +482,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         self.selected_box = None
         self.selected_boxes = []
         self.resize_handle = None
-        # rect 可能是四元组（抠图产物），统一转成 QRectF 再用
         rect = QRectF(*as_paste_item(
             self._editor.canvas_items[item_index]).rect_tuple())
 
@@ -549,7 +510,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         return False
 
     def _item_handle_at_pos(self, mouse_pos, rect):
-        """返回鼠标所在的贴图圆形缩放手柄名称，不修改编辑状态。"""
+        # 返回鼠标所在的贴图圆形缩放手柄名称，不修改编辑状态。
         if not self._editor.current_background:
             return None
 
@@ -577,7 +538,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         return None
 
     def _collect_nearest_handle(self, mouse_pos):
-        """遍历所有框收集手柄命中，返回离鼠标最近的那个"""
+        # 遍历所有框收集手柄命中，返回离鼠标最近的那个。
         background_rect = self.get_background_rect()
         if not background_rect:
             return None, None
@@ -617,7 +578,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         return best_box, best_handle
 
     def _polygon_edge_at(self, mouse_pos):
-        """多边形边缘命中：(box_index, 插入索引, 图片坐标)，否则 None。"""
         from ..engine.shape_io import nearest_polygon_edge
         background_rect = self.get_background_rect()
         if background_rect is None:
@@ -674,7 +634,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
                 return True
 
         # 第二遍：按顺序检查框内命中。顺序由 hit_test 统一给出 —— 右键菜单
-        # 必须与这里一致，否则会出现「能点中、右键却选到下面那个框」。
         eps = DETECTION_BOX_CONFIG['resize_handle_size']
         selected = set(getattr(self, 'selected_boxes', []) or [])
         if self.selected_box is not None:
@@ -717,8 +676,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         if not background_rect.contains(mouse_pos):
             return False
 
-        # 按在图上就是「拖动画布」。不要求图比画布大：图装得下时
-        # `background_offset` 照样参与渲染（`canvas.py` 的 `get_background_rect`
         # 会把它加进去），所以照样该能挪。只在大图时才进入拖动的话，
         # 未放大时按住拖会完全没反应。
         self._clear_selection()
@@ -773,12 +730,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         return QApplication.keyboardModifiers()
 
     def _do_canvas_drag_out(self):
-        """把当前图作为文件拖出（Qt 拖放），交给系统/其他程序接收。
-
-        触发时机由 `mousePressEvent`（挂起）与 `mouseMoveEvent`（位移够阈值）
-        共同决定，这里不再自己判窗口内外：原来那句「光标离开主窗口才算」
-        让主窗口最大化时永远拖不出去。
-        """
+        # 把当前图作为文件拖出（Qt 拖放），交给系统/其他程序接收。
         if not getattr(self._editor, '_canvas_image_copy_enabled', False):
             self._drag_out_pending = False
             return
@@ -806,7 +758,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         if self._drag_out_pending:
             # 阈值触发，与背景图列表（`DragOutListWidget` 的 20px）保持一致。
             #
-            # 不用「光标离开整个主窗口」作判据：主窗口最大化时光标出不去，
             # 按住左键拖多远都不会触发。改成移动够一段距离就触发，
             # 与背景图列表的拖出口径一致。
             start = getattr(self, '_drag_out_start', None)
@@ -923,11 +874,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         self.update()
 
     def _check_hover(self):
-        """更新悬停状态。
-
-        保持原有进入编辑状态方式：贴图点击进入；标注框鼠标移上去进入。
-        同时只在当前编辑对象的缩放手柄上显示高亮提示。
-        """
+        # 更新悬停状态。
         old_target = self.hover_resize_target
         old_handle = self.hover_resize_handle
         self.hover_resize_target = None
@@ -998,7 +945,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
                 and self.find_item_at_position(self.mouse_pos) is None):
             prev_region_handle = getattr(self, 'hover_region_handle', None)
             self._check_region_hover()
-            # 区域的悬停手柄变了要重画，否则「白圆圈」不会变成「白正方形」
             if getattr(self, 'hover_region_handle', None) != prev_region_handle:
                 self.update()
         elif getattr(self, 'hover_region_handle', None) is not None:
@@ -1017,19 +963,11 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
             self.update()
 
     def _check_region_hover(self):
-        """区域悬停：记下悬停在哪条手柄上，并把光标切成对应形状。
-
-        区域的悬停态与检测框一致：检测框把悬停的那个角画成白色正方形
-        （`_draw_box_handles()` 里的 `is_hovered` 分支），区域这里同样记录
-        悬停的手柄名到 `hover_region_handle`，渲染端据此画正方形。
-
-        返回值沿用旧语义：是否落在某个区域上（供调用方决定后续分流）。
-        """
+        # 区域悬停：记下悬停在哪条手柄上，并把光标切成对应形状。
         self.hover_region_handle = None
         if self._active_region_fixed():
             return False
         # 悬停态只在当前模式可编辑时给，与点击/滚轮同一把尺子；
-        # 面板没开时不该画出「可以拖」的假象。
         if not self._region_editable():
             return False
         # 顶点命中（多边形）优先：与检测框的多边形分支一致，给十字光标
@@ -1049,9 +987,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         handle = self._region_handle_at(self.mouse_pos, index)
         if handle:
             # 与检测框一致：悬停在手柄上画白色正方形 + 小手光标。
-            # 检测框那边（`_select_hovered_detection_box`）给的就是
-            # `PointingHandCursor`；这里曾错写成十字（CrossCursor），
-            # 用户看到「移到区域手柄上变十字」就是那个错。
+            # 检测框侧（`_select_hovered_detection_box`）给的就是
             self.hover_region_handle = handle
             self.hover_region_index = index
             self.setCursor(Qt.PointingHandCursor)
@@ -1060,7 +996,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         return True
 
     def _select_hovered_detection_box(self, background_rect):
-        """鼠标移入检测框即进入该框编辑状态。"""
+        # 鼠标移入检测框即进入该框编辑状态。
         try:
             modifiers = self._current_modifiers()
         except AttributeError:
@@ -1106,10 +1042,8 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
                 continue
             hit = box_hit_by_cursor(
                 box, self.mouse_pos, background_rect, self.background_scale, eps)
-            # 三种形状都要算出自己的外接矩形：命中后要用它定位手柄。
-            # 原先把这一步只写在多边形/矩形分支里，关键点分支漏了 —— 于是
-            # 点中关键点时要么 box_rect 未赋值报 NameError，要么沿用上一个框
-            # 的矩形，手柄判定落在错误的框上。
+            # 三种形状都要先算出自己的外接矩形，命中后用它定位手柄；只在部分
+            # 分支里算会让未覆盖的分支沿用上一个框的矩形，手柄落到错误的框上。
             box_rect = canvas_rect_of(box, background_rect, self.background_scale)
 
             if hit:
@@ -1352,9 +1286,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         self.is_dragging_background = False
         self.is_dragging_box = False
         self.is_resizing_box = False
-        # 区域手势收尾要通知宿主：范围面板显示的是 `region_boxes` 的快照，
         # 拖动/缩放/改顶点之后坐标已经变了，不通知它就一直停在旧坐标上。
-        # 只在区域几何确实变化时通知，避免每次松开鼠标都重复刷新面板。
         region_touched = bool(getattr(self, 'is_dragging_region_vertex', False)
                               or getattr(self, 'is_dragging_region', False)
                               or getattr(self, 'is_resizing_region', False))
@@ -1380,20 +1312,11 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         # 滚轮不产生鼠标移动事件，必须主动刷新状态栏宽高
         self.update_status_label()
         # 滚轮改的是区域几何：范围面板的坐标快照也要跟着刷，
-        # 否则滚完面板还停在旧数字上。
         if region_wheeled:
             self._notify_region_changed()
         self.update()
 
     def _route_wheel(self, event):
-        """把一次滚轮分给该处理的对象，返回是否由区域消费。
-
-        优先顺序（自上而下，先匹配者消费）：
-        Ctrl -> 背景；
-        区域可编辑且鼠标落在区域边上 -> 区域（检测框没在管这件事时）；
-        选中了形状 -> 形状；
-        选中了检测框 -> 框（旋转框整体缩，其余按边或整体）。
-        """
         if event.modifiers() & Qt.ControlModifier:
             self._scale_background(event)
             return False
@@ -1418,14 +1341,13 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         return False
 
     def _crop_paste_active(self):
-        """是否正在裁剪某张抠图素材。"""
         return getattr(self, '_crop_item_index', None) is not None
 
     #: 命中裁剪框边框的容差（屏幕像素）
     _CROP_HANDLE_TOLERANCE = 6.0
 
     def _start_paste_crop(self, item_index):
-        """进入裁剪模式：裁剪框先等于贴图外接框，拖它的边框/角收范围。"""
+        # 进入裁剪模式：裁剪框先等于贴图外接框，拖它的边框/角收范围。
         from ..engine.paste_item import as_paste_item
         items = getattr(self._editor, 'canvas_items', None) or []
         if not (0 <= item_index < len(items)):
@@ -1442,7 +1364,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
             return
         x, y, w, h = item.rect_tuple()
         self._crop_item_index = item_index
-        # 记下源文件：拖边框期间换了图/删了项时按它核对，避免裁到别的素材上
         self._crop_item_path = getattr(item, 'path', None)
         # 裁剪框不能超出贴图本身，拖动时按这个外接框夹
         self._crop_bounds = (x, y, w, h)
@@ -1454,7 +1375,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         self.update()
 
     def _cancel_paste_crop(self):
-        """退出裁剪模式，不动素材。"""
+        # 退出裁剪模式，不动素材。
         self._crop_item_index = None
         self._crop_item_path = None
         self._crop_bounds = None
@@ -1467,7 +1388,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         self.update()
 
     def _crop_handle_at(self, mouse_pos):
-        """光标落在裁剪框的哪条边/哪个角；都不在返回 None。"""
+        # 光标落在裁剪框的哪条边/哪个角；都不在返回 None。
         rect = getattr(self, '_crop_rect', None)
         if rect is None:
             return None
@@ -1504,7 +1425,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         return None
 
     def _update_crop_rect(self, mouse_pos):
-        """拖动边框/角：只移动被抓住的那几条边，并夹在贴图外接框内。"""
+        # 拖动边框/角：只移动被抓住的那几条边，并夹在贴图外接框内。
         handle = getattr(self, '_crop_handle', None)
         rect = getattr(self, '_crop_rect', None)
         bounds = getattr(self, '_crop_bounds', None)
@@ -1529,7 +1450,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         self._crop_rect = QRectF(left, top, right - left, bottom - top)
 
     def _finish_paste_crop(self):
-        """回车应用：交给编辑器裁剪并写回文件。"""
+        # 回车应用：交给编辑器裁剪并写回文件。
         from ..engine.paste_item import as_paste_item
         index = getattr(self, '_crop_item_index', None)
         expected = getattr(self, '_crop_item_path', None)
@@ -1544,7 +1465,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         item = None
         if index is not None and 0 <= index < len(items):
             item = as_paste_item(items[index])
-        # 拖边框期间换了图或删了项：下标可能已经指到别的素材上，宁可不裁
         if item is not None and getattr(item, 'path', None) == expected:
             if rect is not None and not rect.isEmpty():
                 crop = getattr(self._editor, 'crop_matte_material', None)
@@ -1554,13 +1474,11 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         self.update()
 
     def _can_rotate_selected_item(self):
-        """当前是否有一张贴图项可以旋转。"""
         index = self._editor.selected_item
         items = getattr(self._editor, 'canvas_items', None) or []
         return index is not None and 0 <= index < len(items)
 
     def _rotate_selected_item_by_wheel(self, event):
-        """Shift + 滚轮旋转 1°；连续滚动只压一次撤销，免得撤销栈被刷爆。"""
         import time
 
         step = 1 if event.angleDelta().y() > 0 else -1
@@ -1572,21 +1490,15 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         self._rotate_wheel_at = now
 
     def _wheel_goes_to_region(self):
-        """滚轮是否该作用在区域上。
-
-        与检测框同一套分流：鼠标贴边时滚轮单边调整，在中间时整体
-        缩放。边上不画手柄，所以这里要主动判一次位置，不能靠「有没有抓手柄」。
-        """
         return (self._region_editable()
                 and self._wheel_target_region() is not None
                 and self.find_item_at_position(self.mouse_pos) is None
                 and not self._selected_box_takes_wheel())
 
     def _wheel_selected_box(self, event):
-        """滚轮作用在当前选中的检测框上。"""
+        # 滚轮作用在当前选中的检测框上。
         box = self._editor.detection_boxes[self.selected_box]
         if box.get("shape_type") == "rotation":
-            # 旋转框整体缩放，不做 bbox 单边调整（否则与 points 失同步）
             self._scale_selected_box(event)
             return
 
@@ -1605,17 +1517,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
             self._adjust_selected_box_edge(event, edge)
 
     def _selected_box_takes_wheel(self):
-        """当前选中的检测框是否应当优先响应这次滚轮。
-
-        区域也支持贴边滚轮，但不能因此抢占检测框自身的滚轮事件：标注模式下
-        选中检测框时，悬停在区域上仍须缩框、不动区域。
-
-        判据：标注模式下、有选中的检测框，且鼠标落在它身上（框内，或贴着
-        它的某条边）时，滚轮归框；区域只在没有框在管这件事时接手。
-
-        贴图模式下恒为 False：那时画布改的是素材，标注框不该抢滚轮——已有的
-        对照测试正是「贴图模式下选中着框，悬停区域也要缩放区域」。
-        """
         if self._is_paste_mode():
             return False
         if self.selected_box is None:
@@ -1628,21 +1529,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         return self._get_selected_box_edge() is not None
 
     def _wheel_target_region(self):
-        """滚轮该作用在哪个区域上——贴边含外侧，与检测框一致。
-
-        检测框的滚轮命中不要求鼠标在框内，贴在外侧正对某条边也算，
-        区域这里保持同一口径。
-
-        注意不能用 `_region_at()`（严格在区域内部）：scale=1.28 时
-        「右边内侧 5px」会返回 None，因为内侧那点已落在 `min_size` 边距之外
-        被算作「不在区域内」，贴边滚就会没反应。
-
-        现在的判据：鼠标在区域内 或 落在某条边的容差带里（含外侧）都算。
-        容差用 `_region_handle_hit_size()`（屏上像素）换算回图内坐标，与
-        单边调整/手柄命中同一把尺子。
-
-        返回区域下标；没有则 None。
-        """
+        # 滚轮该作用在哪个区域上——贴边含外侧，与检测框一致。
         regions = self._active_regions()
         if not regions:
             return None
@@ -1651,7 +1538,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         if inside is not None:
             return inside
 
-        # 区域内没有：看是否贴在某个未锁定区域的边附近（外侧也算）
         background_rect = self.get_background_rect()
         if background_rect is None or not self.background_scale:
             return None
@@ -1665,7 +1551,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
             if r.get('locked'):
                 continue          # 锁定 = 最底层且不可修改，滚轮也不该碰
             if (r.get('shape_type') or 'rectangle') == 'polygon' and r.get('points'):
-                # 多边形：用外接矩形判"贴边"，够用且与手柄绘制口径一致
                 xs = [p[0] for p in r['points']]
                 ys = [p[1] for p in r['points']]
                 left, right = min(xs), max(xs)
@@ -1674,8 +1559,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
                 left, top = r.get('x', 0), r.get('y', 0)
                 right, bottom = left + r.get('width', 0), top + r.get('height', 0)
             # 与检测框同一判据：外侧不设距离上限——鼠标贴在右边多远都算
-            # 「在管右边这一条」（检测框实测偏移 60px 仍返回 'right'）；另一轴
-            # 只要求落在该边覆盖范围内（用 tol 放宽一点，边缘上仍算）。
+            # 只要求落在该边覆盖范围内（tol 略微放宽，边缘上仍算命中）。
             if (min(abs(mx - left), abs(mx - right)) <= tol
                     and top - tol <= my <= bottom + tol):
                 return i
@@ -1683,7 +1567,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
                     and left - tol <= mx <= right + tol):
                 return i
             # 外侧正对某条边：横向/纵向任意远都接管（与 `_wheel_region`
-            # 的判定配套，否则这里先返回 None，那边根本没机会判）。
             if mx < left and top - tol <= my <= bottom + tol:
                 return i
             if mx > right and top - tol <= my <= bottom + tol:
@@ -1695,30 +1578,11 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         return None
 
     def _region_wheel_edge_tolerance(self):
-        """滚轮判「贴边」的容差（图内坐标），与检测框同一把尺子。
-
-        检测框那边（`_get_selected_box_edge()`）的命中规则是：
-
-        - 鼠标在框外、且落在另一轴的范围里 → 直接认正对着的那条边；
-          外侧多远都算（实测偏移 60px 仍返回 'right'）。
-        - 四条都不满足 → 取距离最近的一条。
-
-        只用 `_region_handle_hit_size()`（屏上 8px 换算回图内，scale=1.28 时
-        图内仅 6.25px）的话，鼠标压在外侧 8px 就没反应。
-
-        现在外侧不设限（与检测框一致），只在「鼠标落在区域内部」时才用
-        这个容差去决定「算贴边还是算中间」，避免把整个内部都当边缘。
-        """
         base = self._region_handle_hit_size()          # 屏上像素，已夹在 8..24
         return base / max(self.background_scale, 1e-6)
 
     def _wheel_region(self, event):
-        """区域滚轮：贴边 → 单边调整；在中间 → 整体缩放。
-
-        判据是「鼠标是否落在某条边的容差带里」——含区域外侧，
-        与检测框的滚轮口径对齐。
-        容差随缩放换算，见 `_region_wheel_edge_tolerance()`。
-        """
+        # 区域滚轮：贴边 → 单边调整；在中间 → 整体缩放。
         index = self._wheel_target_region()
         if index is None:
             return
@@ -1738,7 +1602,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
 
         # 与检测框 `_get_selected_box_edge()` 同一套判据：先在外侧
         # 找正对着的那条边——外侧不设距离上限，鼠标贴在
-        # 右边多远都算右边；再退回「内部且贴边」的容差带；都不满足才是整体缩放。
         edge = None
         if mx < left and top - tol <= my <= bottom + tol:
             edge = 'left'
@@ -1759,11 +1622,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
             self._scale_hovered_region(event, index)
 
     def _scale_hovered_region(self, event, index=None):
-        """鼠标悬停在区域上时滚轮缩放该区域（绕中心，夹紧背景边界）。
-
-        `index` 允许调用方传入（`_wheel_region` 已经解析过目标区域，它可能
-        是"贴在区域外侧"的那种命中，重新用 `_region_at()` 会解析不出来）。
-        """
+        # 鼠标悬停在区域上时滚轮缩放该区域（绕中心，夹紧背景边界）。
         if self._active_region_fixed():
             return
         if index is None:
@@ -1813,12 +1672,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         self.update()
 
     def _region_edge_at(self, mouse_pos, index):
-        """返回鼠标相对该区域最近的一条边：`left/right/top/bottom`。
-
-        与检测框的 `_get_selected_box_edge()` 同一套判据：先在框外找正对着
-        的那条边，都在外面时取距离最近的。区域内侧也算，鼠标压在边上时
-        同样调整那条边。
-        """
+        # 返回鼠标相对该区域最近的一条边：`left/right/top/bottom`。
         regions = self._active_regions()
         if not regions or not (0 <= index < len(regions)):
             return None
@@ -1842,7 +1696,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
             return 'top'
         if my > bottom and left <= mx <= right:
             return 'bottom'
-        # 否则取四条边里最近的一条
         distances = {
             'left': abs(mx - left),
             'right': abs(mx - right),
@@ -1852,13 +1705,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         return min(distances, key=distances.get)
 
     def _adjust_hovered_region_edge(self, event, index, edge):
-        """滚轮单边调整该区域：只动被点名的那条边，其余三边不动。
-
-        这是检测框 `_adjust_selected_box_edge()` 的区域版。与
-        `_scale_hovered_region()`（绕中心等比缩放）互补：
-        - 鼠标压在某条边附近 → 本条（单边）
-        - 鼠标在区域中间 → 那条（整体缩放）
-        """
+        # 滚轮单边调整该区域：只动被点名的那条边，其余三边不动。
         regions = self._active_regions()
         if not regions or not (0 <= index < len(regions)):
             return
@@ -1900,7 +1747,6 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
                 new_bottom = min(max_h, new_bottom)
             r['height'] = max(min_size, new_bottom - top)
 
-        # 多边形区域：points 必须跟着矩形一起走，否则渲染与命中的是两个形状
         if (r.get('shape_type') or 'rectangle') == 'polygon' and r.get('points'):
             old_left, old_top = left, top
             sx = r['width'] / (right - old_left) if right > old_left else 1.0
@@ -2028,7 +1874,7 @@ class CanvasInteractionMixin(CanvasDrawingMixin, CanvasMenuMixin):
         self._sync_detection_box_to_dict(self.selected_box)
 
     def _get_selected_box_edge(self):
-        """返回鼠标相对当前检测框的最近边。"""
+        # 返回鼠标相对当前检测框的最近边。
         if (self.selected_box is None or
                 self.selected_box >= len(self._editor.detection_boxes)):
             return None

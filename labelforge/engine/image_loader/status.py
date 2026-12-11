@@ -1,4 +1,4 @@
-"""背景图状态判定、状态图标与列表项装饰。"""
+# 背景图状态判定、状态图标与列表项装饰。
 import os
 import json
 
@@ -31,7 +31,7 @@ _STATUS_ICON_CACHE = {}
 
 
 def annotation_status_for_image(image_path):
-    """给 sidecar JSON 归类：未标注 / 已标注 / 空。"""
+    # 给 sidecar JSON 归类：未标注 / 已标注 / 空。
     if not image_path:
         return STATUS_UNANNOTATED
     json_path = os.path.splitext(image_path)[0] + ".json"
@@ -49,11 +49,7 @@ def annotation_status_for_image(image_path):
 
 
 def annotation_status_for_image_light(image_path):
-    """先给一个省事的临时状态：只查文件在不在，不解析 JSON。
-
-    批量铺列表时用它，免得 UI 线程去啃几千份 sidecar；
-    真正的状态由后台扫描线程随后补上。
-    """
+    # 先给一个省事的临时状态：只查文件在不在，不解析 JSON。
     if not image_path:
         return STATUS_UNANNOTATED
     json_path = os.path.splitext(image_path)[0] + ".json"
@@ -63,7 +59,7 @@ def annotation_status_for_image_light(image_path):
 
 
 def _status_icon(status, size=12):
-    """背景图列表行与筛选按钮用的小圆点状态图标。"""
+    # 背景图列表行与筛选按钮用的小圆点状态图标。
     cache_key = (status, size)
     if cache_key in _STATUS_ICON_CACHE:
         return _STATUS_ICON_CACHE[cache_key]
@@ -106,11 +102,7 @@ def _status_icon(status, size=12):
 
 
 def decorate_background_list_item(item, image_path, index=None, light=False):
-    """给列表项挂上路径、下标、状态与状态图标。
-
-    light=True 时不解析 sidecar，只查存在性，批量铺大列表因此绕开
-    JSON 解析；准确状态稍后由 apply_background_status_to_item 补上。
-    """
+    # 给列表项挂上路径、下标、状态与状态图标。
     if item is None:
         return STATUS_UNANNOTATED
     if index is not None and hasattr(item, 'setData'):
@@ -138,7 +130,7 @@ def decorate_background_list_item(item, image_path, index=None, light=False):
 
 
 def apply_background_status_to_item(item, status):
-    """用算好的状态刷新已有列表行的图标与提示。"""
+    # 用算好的状态刷新已有列表行的图标与提示。
     if item is None:
         return
     if hasattr(item, 'setData'):

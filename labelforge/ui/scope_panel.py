@@ -1,21 +1,4 @@
-"""推理范围面板：全图 / 滑窗 / 区域。
-
-滑窗参数内嵌在本面板里（宽/高/重叠 + 窗口数预估），点「滑窗」
-直接就能调参。但窗口网格不在面板里画——它直接叠画在编辑区的主画布上，
-不另开小窗显示全图；区域框同理。本面板只发 `overlay_changed` 让宿主重画，
-面板自身没有任何缩略图。
-
-区域沿用画布上的临时区域（`region_boxes`），「编辑区域」直接在背景图上画。
-
-只有选中「滑窗」时滑窗参数才可用，选中「区域」时同理只有区域相关可用；
-未选中的那一组置灰但不隐藏：既不能修改，又能一眼看到另外两种模式当前的
-参数与区域，不必来回切换核对。
-
-面板是非模态的：弹窗开着时仍需点画布画区域，模态会拦截发往画布的
-鼠标事件（Qt 只把输入送给模态窗及其子窗口），那样「点编辑区域直接在图上画」
-根本用不了。面板只负责收集选择，校验与快照由 `mixins/inference.py` 在启动
-任务前完成。
-"""
+# 推理范围面板：全图 / 滑窗 / 区域。
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
@@ -38,26 +21,17 @@ _MODE_KEYS = (
 
 
 class ScopePanel(QDialog):
-    """范围选择；`selection()` 返回 (mode, windows)。
+    # 范围选择；`selection()` 返回 (mode, windows)。
 
-    面板是实时的：没有确定/取消按钮，任何改动都立刻经 `overlay_changed`
-    写回宿主；关窗（右上角 X）不回滚，只通知宿主收尾。
-    """
-
-    # 关闭（只剩直接关这一条路径）时让宿主收尾：结束区域绘制会话、撤掉画布
     # 上的范围提示。非模态后不再有 `exec_()` 的返回值可看，改由信号通知。
     finished_ok = Signal(bool)
-    # 面板状态变了（切模式/改窗口参数/区域数变化）→ 宿主重画主画布上的
     # 网格与区域轮廓。网格不再有面板内的小预览图，只能靠这条信号驱动。
     overlay_changed = Signal()
-    # 点了某条区域右侧的删除：带区域下标回宿主（由宿主删真身并刷新画布）。
     # 面板不直接改 `region_boxes`——它拿到的只是一份用于显示的拷贝，
     # 自己删改会和画布上的真身脱节。
     region_delete_requested = Signal(int)
-    # 点了「添加区域」：请宿主在画布上进入一次性绘制态（点一下画一个）。
     # 面板自己不画——绘制要拿画布坐标、还要临时框预览，只有画布能做。
     add_region_requested = Signal()
-    # 某条区域的锁被切换：(区域下标, 是否锁定)。同样回宿主落到真身上。
     region_lock_toggled = Signal(int, bool)
 
     def __init__(self, windows=None, mode=MODE_FULL, region_count=0,
@@ -74,7 +48,6 @@ class ScopePanel(QDialog):
         self._apply_style()
         self.set_mode(mode)
         # 非模态：`exec_()` 的应用级模态会拦截发往画布的鼠标事件，使
-        # 「点编辑区域直接在背景图上画」不可用。
         self.setModal(False)
 
     def _build_ui(self):
@@ -83,9 +56,8 @@ class ScopePanel(QDialog):
 
         # 三段（全图/滑窗/区域）都在同一个窗口里，不拆弹窗；但各自有自己
         # 的分组框，选中的那段可编辑、其余置灰。用置灰而不是隐藏，
-        # 这样一眼能看到另外两种模式当前的参数/区域，不必来回切换核对。
+        # 由此可直接看到另外两种模式当前的参数与区域，无需来回切换核对。
         #
-        # 每段拆成「标题行 + 内容体」两部分：`setEnabled` 只作用于内容体。
         # 整段禁用会连带禁用标题行里的单选按钮，导致无法切换模式，
         # 所以按钮必须始终保持可用。
         self._buttons = {}
@@ -123,14 +95,11 @@ class ScopePanel(QDialog):
             self.sections[mode] = section
             layout.addWidget(section)
 
-        # 滑窗参数内嵌（不再弹第二个窗口）：点「滑窗」就在同一处调参。
         self.window_params = WindowParamsWidget(
             reference_size=self._reference, spec=self._windows)
         self._section_bodies[MODE_WINDOW].layout().addWidget(self.window_params)
 
-        # 区域段是按钮驱动的：不能让「选中『区域』就自动进入可编辑态」，
-        # 那个自动进入的会话会独占左键，标签框就再也点不到了。
-        # 现在只有点了这个按钮，下一次在图上拖动才画区域，画完立刻退出，
+        # 自动进入的会话会独占左键，标签框将无法点选。
         # 其余时间画布与平时完全一样。
         row = QHBoxLayout()
         self.add_region_btn = QPushButton(tr("添加区域"))
@@ -158,20 +127,12 @@ class ScopePanel(QDialog):
         self.warn_label.setWordWrap(True)
         layout.addWidget(self.warn_label)
 
-        # 面板是纯实时的，不是「编辑-确认」两段式：没有确定/取消按钮，
         # 关窗只剩右上角 X，且关窗不回滚——所有改动都已在 `_refresh`
-        # 里经 `overlay_changed` 即时写回宿主。
 
-        # 参数变化要重算窗口数与提示，并把新值即时写回宿主
         self.window_params.changed.connect(self._refresh)
 
     def done(self, result):
-        """关闭面板（只剩右上角 X 这条路径）时收尾并发信号。
-
-        没有「确定/取消」了，`result` 只可能是 `QDialog.Rejected`；保留这个
-        覆写是因为 `QDialog.close()` 也走 `done()`，宿主靠 `finished_ok` 得知
-        面板没了（要收区域会话、撤掉画布上的范围提示）。
-        """
+        # 关闭面板（只剩右上角 X 这条路径）时收尾并发信号。
         super().done(result)
         self.finished_ok.emit(result == QDialog.Accepted)
 
@@ -207,7 +168,7 @@ class ScopePanel(QDialog):
                 border-radius: 4px;
             }}
             QLabel#scopeRegionText {{ color: {theme['text_primary']}; }}
-            /* 每条区域右侧的锁定/删除按钮：做小一点，别抢视觉 */
+            /* 每条区域右侧的锁定与删除按钮：尺寸略小，避免抢占视觉焦点 */
             QPushButton#scopeRegionDelete, QPushButton#scopeRegionLock {{
                 padding: 1px 8px; font-size: 11px;
             }}
@@ -222,7 +183,6 @@ class ScopePanel(QDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
-        # 左上角对齐锚点（=「标签管理」区左上角）。
         place_within(self, self._anchor_rect, align="top-left")
         sync_titlebar(self)
 
@@ -235,22 +195,6 @@ class ScopePanel(QDialog):
         return MODE_FULL
 
     def _on_mode_toggled(self, checked=False):
-        """把三个模式按钮维持成「单选」。
-
-        不能依赖 QRadioButton 的自动互斥：它只在同一个父控件内生效。原先
-        三个按钮各占一行、父控件不同就已经不自动互斥了；改成三段分组框后更是
-        各在各自的 `QGroupBox` 里，互斥彻底失效。
-
-        也不用 QButtonGroup：测试桩（`tests/conftest.py` 的假 QtWidgets）没注册
-        `QButtonGroup`，所以显式维护三个按钮的选中状态。
-
-        这里不能按「保留 checked[0]、清掉其余」来写：`checked` 是按字典序
-        （full, window, roi）收集的，从「滑窗」点「区域」时得到
-        `['window', 'roi']`，清掉 `checked[1:]` 正好把刚点击的那个清掉，
-        表现为「点了没反应」。所以要以信号带进来的那个按钮为准：
-        它 `checked=True` 时就保留它、取消其余；它变回 `False`（用户把当前项
-        又点了一下）时回退到「全图」，保证任何时候恰好有一个选中项。
-        """
         source = self.sender()
         if checked and source is not None:
             self._keep_only(source)
@@ -263,14 +207,14 @@ class ScopePanel(QDialog):
         self._keep_only(self._buttons[MODE_FULL])
 
     def _selected_mode(self):
-        """当前选中的模式（按字典序取第一个选中项）。"""
+        # 当前选中的模式（按字典序取第一个选中项）。
         for mode, button in self._buttons.items():
             if button.isChecked():
                 return mode
         return None
 
     def _keep_only(self, button):
-        """只让 `button` 保持选中，其余一律取消。"""
+        # 只让 `button` 保持选中，其余一律取消。
         for other in self._buttons.values():
             if other is button or not other.isChecked():
                 continue
@@ -283,7 +227,6 @@ class ScopePanel(QDialog):
 
     def set_mode(self, mode):
         button = self._buttons.get(mode) or self._buttons[MODE_FULL]
-        # 先全部清掉再选目标：只 setChecked(True) 无法取消别的已选项。
         for other in self._buttons.values():
             if other is not button and other.isChecked():
                 other.blockSignals(True)
@@ -305,17 +248,10 @@ class ScopePanel(QDialog):
         self._refresh()
 
     def regions(self):
-        """当前用于显示的区域快照（宿主传入的那一份，不含删除操作）。"""
         return list(getattr(self, '_regions', []))
 
     def set_regions(self, regions):
-        """填充区域明细列表（坐标 + 删除按钮）。
-
-        入参是 `region_boxes` 的快照副本：面板只用来显示，删改一律经
-        `region_delete_requested` 回宿主，避免面板持有列表引用后自己 pop，
-        和画布上的真身对不上。坐标取 `region_bbox()` 的外接矩形——多边形
-        只有一个点集，直接显示顶点第一个点会误导人。
-        """
+        # 填充区域明细列表（坐标 + 删除按钮）。
         self._regions = list(regions or [])
         self._region_count = len(self._regions)
         self._rebuild_region_list()
@@ -339,12 +275,7 @@ class ScopePanel(QDialog):
             self.region_list.setItemWidget(item, widget)
 
     def _build_region_row(self, index, region):
-        """单条区域：`#N  (x, y) 宽×高` + 锁按钮 + 删除按钮。
-
-        锁按钮是每条各自的：不锁定默认最上层、与检测框一样可修改，
-        锁定后最底层、不可修改。按钮文字直接显示当前状态的反操作，
-        比一个勾选框更直白：写着「锁定」就是还能锁。
-        """
+        # 单条区域：`#N (x, y) 宽×高` + 锁按钮 + 删除按钮。
         row = QWidget()
         line = QHBoxLayout(row)
         line.setContentsMargins(2, 1, 2, 1)
@@ -376,36 +307,28 @@ class ScopePanel(QDialog):
         return row
 
     def set_reference(self, size):
-        """参考图尺寸：窗口数预估要用它；没有参考图时预估显示为不可用。"""
+        # 参考图尺寸：窗口数预估要用它；没有参考图时预估显示为不可用。
         self._reference = size
         self.window_params.set_reference(size)
 
     def window_params_widget(self):
-        """内嵌的滑窗参数控件（测试与调用方取用）。"""
+        # 内嵌的滑窗参数控件（测试与调用方取用）。
         return self.window_params
 
     def set_anchor_rect(self, rect):
-        """面板竖直位置要对齐的那块区域（由宿主按两个列表算出来）。
-
-        面板在层级/顺序上要落在背景图列表与标签列表中间，所以这里收到
-        的是那两个列表之间的那条带，而不是整个侧栏——只对齐侧栏顶部会一直
-        盖住背景图列表。
-        """
         self._anchor_rect = rect
 
     def window_spec(self):
-        """当前窗口参数（引擎口径）。网格绘制要用它，与是否选中滑窗无关。"""
         return dict(self.window_params.spec())
 
     def selection(self):
-        """(mode, windows)；窗口参数只在滑窗模式返回。"""
+        # (mode, windows)；窗口参数只在滑窗模式返回。
         mode = self.mode()
         if mode == MODE_WINDOW:
             return mode, dict(self.window_params.spec())
         return mode, None
 
     def window_summary(self):
-        """窗口参数摘要，如「640×640 重叠 200」；无参数时返回空串。"""
         spec = self.window_params.spec()
         if not spec:
             return ""
@@ -440,35 +363,25 @@ class ScopePanel(QDialog):
             warnings.append(tr("区域推理只保留框中心落在区域内的结果"))
         self.warn_label.setText("\n".join(warnings))
 
-        # 网格/区域画在主画布上，由宿主监听这个信号重画。这条信号也是
-        # 「即时生效」的唯一通道：宿主在 `_on_scope_overlay_changed` 里把
-        # 模式与窗口参数写回自己的属性（原来这些只在点「确定」时发生）。
         # 所以它必须在每次状态变化后都发出去，不能只在参数变化时发。
         self.overlay_changed.emit()
 
     def retranslate(self):
-        """切语言后刷新面板文字。"""
+        # 切语言后刷新面板文字。
         self.setWindowTitle(tr("推理范围"))
         for mode, name, hint in _MODE_KEYS:
             self._buttons[mode].setText(tr(name))
             self._hints[mode].setText(tr(hint))
-            # 段标题也要跟着切，否则中文界面下段标题还是上一门语言
             self.sections[mode].setTitle(tr(name))
         self.window_params.retranslate()
         self.add_region_btn.setText(tr("添加区域"))
         self.add_region_btn.setToolTip(tr("在图上拖动即可添加区域"))
-        # 明细行里的「锁定/解锁」「删除」也是 tr() 出来的，切语言要重建才跟着变
         self._rebuild_region_list()
         self._refresh()
 
 
 def _region_text(region):
-    """区域的一行文字：`(x, y) 宽×高`（外接矩形，多边形也适用）。
-
-    取整显示：ROI 坐标是浮点（缩放换算得来），界面上小数点后一串没有意义，
-    反而挤得看不清。取不到外接矩形（空/退化区域）时退化成「(未知)」，
-    不让一行坏数据把整个面板构造炸掉。
-    """
+    # 区域的一行文字：`(x, y) 宽×高`（外接矩形，多边形也适用）。
     from ..engine.inference_scope import region_bbox
 
     try:

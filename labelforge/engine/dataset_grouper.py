@@ -1,34 +1,4 @@
-"""数据集标签分组：按类别统计特征做层次凝聚聚类（自研实现）。
-
-用途：把一个标注数据集按「类别之间的相似度」自动分成若干组，每组导出成
-独立可训练的数据集（train/val + classes.txt + yaml）。
-
-与其它模块的关系：
-- 逐框几何的采集复用 ``dataset_health.collect_shape_geometry``（同一份
-  解析口径，不另写一套 sidecar 解析）。
-- 特征与分组逻辑全在本模块内，纯函数、无 Qt 依赖，可在无 GUI 环境下测。
-
-特征设计（每个类别三项）：
-1. ``coverage``  —— 出现在多少张图上（去重后的图片数），取对数压缩量纲。
-2. ``log_area`` —— 该类别所有框面积的中位数（对数）。中位数比均值抗离群。
-3. ``spread``   —— 该类别框面积的对数离散度（四分位距），刻画「大小是否稳定」。
-
-三项都做 log1p/标准化后再算距离：类别数多时原始频次与面积的量级差几个
-数量级，不压一下欧氏距离会被频次单独主导。
-
-聚类用层次凝聚（Agglomerative），单链距离：
-- 不用 k-means++：它要随机初值，同一份数据每次聚类结果可能不同（对「把
-  数据集切成几份」这种要可复现的操作是硬伤）。
-- 单链的链式效应在这里正合适：我们要的是「把相近的类别串成一串」，
-  而不是把空间均匀切块。
-- K 不由用户事先给定：用树状图剪枝按距离跳变自动选，得到的 K 与
-  数据本身的层次结构一致；用户仍可在界面上手动改。
-
-相似度评估用轮廓系数的标准定义（点到点的距离，不用到簇心的距离）：
-- 到簇心的写法在簇退化成单点时 a(i)→0、s(i)→1，会系统性偏向最大的 K。
-- 点到点的写法里，簇一旦过分裂，最近异簇距离 b(i) 跟着下降、s(i) 跟着
-  下跌，过分裂会被惩罚掉。
-"""
+# 数据集标签分组：按类别统计特征做层次凝聚聚类。
 import json
 import math
 import os
@@ -43,20 +13,19 @@ IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tiff", ".tif", ".
 MIN_GROUP_IMAGES = 20
 
 #: 剪枝选 K 时，距离跳变的相对阈值：相邻合并距离超过中位跳变的这个倍数
-#: 才认为「这里该切一刀」。
+#: 才认为该位置适合作为分割点。
 PRUNE_JUMP_RATIO = 1.6
 
 
 class DatasetGroupError(RuntimeError):
-    """分组过程中的应用层错误，消息可直接展示给用户。"""
+    pass
 
 
 @dataclass
 class LabelProfile:
-    """一个类别的统计画像。"""
+    # 一个类别的统计画像。
 
     label: str
-    #: 出现在多少张图上
     coverage: int = 0
     #: 该类别的框总数
     instances: int = 0
@@ -64,7 +33,6 @@ class LabelProfile:
     median_area: float = 0.0
     #: 框面积的四分位距（像素²），0 表示所有框一样大
     area_iqr: float = 0.0
-    #: 该类别出现在哪些图片上（图片文件名）
     images: set = field(default_factory=set)
 
     def as_dict(self) -> dict:
@@ -79,7 +47,7 @@ class LabelProfile:
 
 @dataclass
 class GroupAnalysis:
-    """一次数据集分组分析的完整结果。"""
+    # 一次数据集分组分析的完整结果。
 
     #: 数据集目录
     folder: str = ""
@@ -94,11 +62,11 @@ class GroupAnalysis:
 
     @property
     def labels(self) -> List[str]:
-        """按名称排序的类别列表。"""
+        # 按名称排序的类别列表。
         return sorted(self.profiles)
 
     def feature_matrix(self) -> List[List[float]]:
-        """按 ``labels`` 顺序给出的标准化特征向量。"""
+        # 按 ``labels`` 顺序给出的标准化特征向量。
         return [_feature_vector(self.profiles[name]) for name in self.labels]
 
 
@@ -113,7 +81,7 @@ def _median(values: Sequence[float]) -> float:
 
 
 def _quantile(values: Sequence[float], q: float) -> float:
-    """线性插值分位数（q ∈ [0,1]）。"""
+    # 线性插值分位数（q ∈ [0,1]）。
     if not values:
         return 0.0
     ordered = sorted(values)
@@ -128,7 +96,7 @@ def _quantile(values: Sequence[float], q: float) -> float:
 
 
 def _feature_vector(profile: LabelProfile) -> List[float]:
-    """一个类别的三维特征（未标准化）。"""
+    # 一个类别的三维特征（未标准化）。
     return [
         math.log1p(max(0, profile.coverage)),
         math.log1p(max(0.0, profile.median_area)),
@@ -137,7 +105,7 @@ def _feature_vector(profile: LabelProfile) -> List[float]:
 
 
 def _standardize(rows: List[List[float]]) -> List[List[float]]:
-    """按列做 z-score 标准化；某列全同则该列置 0（不放大噪声）。"""
+    # 按列做 z-score 标准化；某列全同则该列置 0（不放大噪声）。
     if not rows:
         return []
     dim = len(rows[0])
@@ -155,16 +123,12 @@ def _standardize(rows: List[List[float]]) -> List[List[float]]:
 
 
 def _distance(a: Sequence[float], b: Sequence[float]) -> float:
-    """欧氏距离。"""
+    # 欧氏距离。
     return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
 
 def _profile_labels_from_json(json_path: str) -> Tuple[set, Dict[str, List[float]]]:
-    """读一份 sidecar，返回 (类别集合, 类别 -> 框面积列表)。
-
-    读不出来就当这张图没有标注（返回空），不抛异常——扫描整个数据集时，
-    单张图损坏不该中断整件事。
-    """
+    # 读一份 sidecar，返回 (类别集合, 类别 -> 框面积列表)。
     try:
         with open(json_path, "r", encoding="utf-8") as fh:
             payload = json.load(fh)
@@ -186,7 +150,6 @@ def _profile_labels_from_json(json_path: str) -> Tuple[set, Dict[str, List[float
             continue
         label = label.strip()
         labels.add(label)
-        # 只用矩形框算面积：多边形/旋转框的「面积」口径与训练侧不一致，
         # 混进来会让同一类别的画像在两种标注方式之间飘。
         if (shape.get("shape_type") or "rectangle") != "rectangle":
             continue
@@ -207,13 +170,7 @@ def _profile_labels_from_json(json_path: str) -> Tuple[set, Dict[str, List[float
 def analyze_dataset(folder: str,
                     progress_callback: Optional[Callable] = None,
                     is_interrupted: Optional[Callable] = None) -> Optional[GroupAnalysis]:
-    """扫描数据集目录，统计每个类别的画像。
-
-    ``progress_callback(current, total, message)`` 与
-    ``is_interrupted() -> bool`` 与本项目其它后台任务同一套约定。
-
-    目录不可读时返回 None（调用方给用户一句「路径不存在」即可）。
-    """
+    # 扫描数据集目录，统计每个类别的画像。
     if not folder or not os.path.isdir(folder):
         return None
     try:
@@ -262,7 +219,6 @@ def analyze_dataset(folder: str,
         if hasattr(profile, "_areas"):
             del profile._areas
 
-    # 主类别：出现图片数最少者（同频次取字典序最小），保证「稀有类别」
     # 决定这张图属于哪一组——稀有类别正是划分数据集时最该单独成组的。
     for name, labels in analysis.image_labels.items():
         analysis.primary_label[name] = min(
@@ -284,14 +240,7 @@ def _pairwise_distances(points: List[List[float]]) -> List[List[float]]:
 
 
 def _agglomerate(matrix: List[List[float]]) -> Tuple[List[List[int]], List[float]]:
-    """单链层次凝聚。
-
-    返回 ``(合并过程, 每次合并的距离)``：合并过程第 i 项是
-    ``[簇号...]``，表示第 i 步之后各簇包含的原始下标。
-
-    用「最近邻链」实现（每次找全局最近的一对合并），类别数是几十量级，
-    O(n³) 的朴素实现也够快，但实现更短、更好读。
-    """
+    # 单链层次凝聚。
     n = len(matrix)
     if n == 0:
         return [], []
@@ -335,11 +284,7 @@ def _agglomerate(matrix: List[List[float]]) -> Tuple[List[List[int]], List[float
 
 
 def _choose_k(merge_distances: List[float], max_k: int) -> int:
-    """按树状图的距离跳变自动选 K。
-
-    相邻两次合并的距离差得越明显，说明那一刀切得越「该切」。取跳变最大
-    的那一处作为切点；跳变都不明显时保守地给 2 组。
-    """
+    # 按树状图的距离跳变自动选 K。
     n = len(merge_distances)
     if n == 0:
         return 1
@@ -365,10 +310,7 @@ def _choose_k(merge_distances: List[float], max_k: int) -> int:
 
 
 def _silhouette(points: List[List[float]], groups: List[List[int]]) -> float:
-    """平均轮廓系数（标准定义：a/b 都用点到点的距离）。
-
-    单点簇按惯例记 0；某点所在簇之外没有别的簇时记 0。
-    """
+    # 平均轮廓系数（标准定义：a/b 都用点到点的距离）。
     n = len(points)
     if n < 2 or len(groups) < 2:
         return 0.0
@@ -400,10 +342,7 @@ def _silhouette(points: List[List[float]], groups: List[List[int]]) -> float:
 
 
 def _partition_indices(points: List[List[float]], k: int) -> List[List[int]]:
-    """把特征点分成 k 组，返回每组包含的原始下标。
-
-    先做层次凝聚得到合并序列，再在「还剩 k 个簇」的那一步切开。
-    """
+    # 把特征点分成 k 组，返回每组包含的原始下标。
     n = len(points)
     if n == 0:
         return []
@@ -425,16 +364,15 @@ def _partition_indices(points: List[List[float]], k: int) -> List[List[int]]:
 
 def _partition(labels: List[str], points: List[List[float]],
                k: int) -> List[List[str]]:
-    """把类别分成 k 组，返回每组的类别名列表。"""
+    # 把类别分成 k 组，返回每组的类别名列表。
     groups = _partition_indices(points, k)
     result = [[labels[i] for i in members] for members in groups]
-    # 按「组内类别名的字典序」给组排序，保证输出稳定可复现
     result.sort(key=lambda g: g[0] if g else "")
     return result
 
 
 def group_labels(analysis: GroupAnalysis, k: int) -> List[List[str]]:
-    """按 k 把类别分组，返回每组的类别名列表。"""
+    # 按 k 把类别分组，返回每组的类别名列表。
     labels = analysis.labels
     if len(labels) < 2:
         return [list(labels)] if labels else []
@@ -443,11 +381,7 @@ def group_labels(analysis: GroupAnalysis, k: int) -> List[List[str]]:
 
 
 def recommend_k(analysis: GroupAnalysis, max_k: int = 10) -> Tuple[Optional[int], Dict[int, Tuple[float, float]]]:
-    """给出推荐的分组数与每个候选 K 的评估指数。
-
-    返回 ``(best_k, scores)``；``scores[k] = (silhouette, inertia)``，
-    silhouette 越高越好，inertia 越低越好（与界面表格的两列语义一致）。
-    """
+    # 给出推荐的分组数与每个候选 K 的评估指数。
     labels = analysis.labels
     if len(labels) < 2:
         return None, {}
@@ -464,11 +398,9 @@ def recommend_k(analysis: GroupAnalysis, max_k: int = 10) -> Tuple[Optional[int]
         scores[k] = (_silhouette(rows, index_groups), inertia)
 
     # 推荐 K：层次凝聚的树状图距离跳变处（数据的层次结构）+ 轮廓系数
-    # 综合。跳变给出「结构上该在这里切」，轮廓给出「切了之后分离度好不好」。
     history, merge_distances = _agglomerate(_pairwise_distances(rows))
     structural = _choose_k(merge_distances, limit) if merge_distances else 1
     best_sil = max(scores, key=lambda k: scores[k][0])
-    # 两者接近时取结构建议（它更抗「偶然高分离度」的噪声）；差得远时取轮廓。
     if abs(scores.get(structural, (0.0, 0.0))[0] - scores[best_sil][0]) < 0.05:
         best_k = structural
     else:
@@ -477,7 +409,7 @@ def recommend_k(analysis: GroupAnalysis, max_k: int = 10) -> Tuple[Optional[int]
 
 
 def _inertia(points: List[List[float]], groups: List[List[int]]) -> float:
-    """组内平方和：每个点到本组重心的距离平方之和。"""
+    # 组内平方和：每个点到本组重心的距离平方之和。
     total = 0.0
     for members in groups:
         if not members:
@@ -491,12 +423,7 @@ def _inertia(points: List[List[float]], groups: List[List[int]]) -> float:
 
 def _split_images(analysis: GroupAnalysis, train_ratio: float,
                   groups: List[List[str]]) -> Tuple[List[str], List[str]]:
-    """按主类别把图分成 train / val。
-
-    某组太小时不强行按比例切：先全部进 train，只有当该组有足够多的图
-    （``MIN_GROUP_IMAGES``）才留出 val，否则 val 里会出现只有一两张的组，
-    训练时方差极大。
-    """
+    # 按主类别把图分成 train / val。
     by_primary: Dict[str, List[str]] = {}
     for name in analysis.image_labels:
         primary = analysis.primary_label.get(name)
@@ -519,10 +446,7 @@ def _split_images(analysis: GroupAnalysis, train_ratio: float,
 
 
 def _write_json_subset(src_json: str, dst_json: str, allowed: Sequence[str]) -> bool:
-    """把 sidecar 复制到目标目录，只保留指定类别的 shape。
-
-    返回是否真的写出了文件（没有可保留的 shape 时不写空文件）。
-    """
+    # 把 sidecar 复制到目标目录，只保留指定类别的 shape。
     try:
         with open(src_json, "r", encoding="utf-8") as fh:
             payload = json.load(fh)
@@ -543,7 +467,7 @@ def _write_json_subset(src_json: str, dst_json: str, allowed: Sequence[str]) -> 
 
 
 def write_classes_txt(path: str, labels: Sequence[str]) -> None:
-    """写类别清单（一行一个类别，排序）。"""
+    # 写类别清单（一行一个类别，排序）。
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         for label in sorted(labels):
@@ -552,11 +476,7 @@ def write_classes_txt(path: str, labels: Sequence[str]) -> None:
 
 def write_dataset_yaml(path: str, dataset_root: str, train_rel: str, val_rel: str,
                        labels: Sequence[str]) -> None:
-    """写 YOLO 训练用的 data.yaml。
-
-    生成的 yaml 描述的是用户自己的数据集，不带任何第三方许可证标记
-    ——YAML 注释虽不影响解析，但把别人的许可证盖在用户的数据上是错的。
-    """
+    # 写 YOLO 训练用的 data.yaml。
     lines = [
         f"# LabelForge dataset group",
         f"# Train/val sets",
@@ -580,18 +500,7 @@ def export_groups(folder: str, groups: List[List[str]], analysis: GroupAnalysis,
                   progress_callback: Optional[Callable] = None,
                   is_interrupted: Optional[Callable] = None,
                   log_fn: Optional[Callable] = None) -> Optional[dict]:
-    """把每组导出成独立的数据集目录（train/val + classes.txt + yaml）。
-
-    目录结构::
-
-        <folder>/g0/images/train/*.jpg
-        <folder>/g0/labels/train/*.json
-        <folder>/g0/classes.txt
-        <folder>/<folder名>_g0.yaml
-
-    一张图若含多个组的类别，会被复制进它涉及的每个组——分组的是
-    类别而不是图片，一个画面里的不同类别本来就可能属于不同组。
-    """
+    # 把每组导出成独立的数据集目录（train/val + classes.txt + yaml）。
     if not groups:
         return None
 

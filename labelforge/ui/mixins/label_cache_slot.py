@@ -1,4 +1,4 @@
-"""主窗口的标签缓存槽行为。"""
+# 主窗口的标签缓存槽行为。
 
 from datetime import datetime
 
@@ -59,7 +59,6 @@ class LabelCacheSlotMixin:
     def copy_selected_labels_to_active_cache_slot(self):
         items = self._get_selected_detection_boxes()
         if not items and getattr(self, 'canvas', None):
-            # hover 选中态可能还没同步到 selected_box，需要补一次同步。
             check_hover = getattr(self.canvas, '_check_hover', None)
             if callable(check_hover):
                 check_hover()
@@ -67,7 +66,6 @@ class LabelCacheSlotMixin:
         if not items:
             self.status_label.setText(tr("无可复制标签"))
             return
-        # 对轻量替身直接调用时，保持与旧宿主方法兼容。
         slot_index = LabelCacheSlotMixin._get_next_writable_label_cache_slot_index(self)
         if slot_index is None:
             self.status_label.setText(tr("没有可写入的缓存槽"))
@@ -93,7 +91,6 @@ class LabelCacheSlotMixin:
             return
         pasted_group = []
         for box in slot['items']:
-            # 三元组：把原始检测框字典一起带下去，否则粘贴出来只剩坐标和类别，
             # 置信度（score）和形状类型（shape_type）都会在这一步丢掉。
             pasted_group.append((
                 QRectF(box['x'], box['y'], box['width'], box['height']),
@@ -125,16 +122,6 @@ class LabelCacheSlotMixin:
         self.canvas.update()
 
     def _sync_pasted_boxes_to_cache(self, box_index=None):
-        """把「从缓存槽粘出来的那几个框」的当前位置回写进槽，当新的模板。
-
-        只在被拖的正是粘贴副本时才回写：`box_index` 是画布传进来的被拖框
-        下标，不属于粘贴区间就什么都不做。
-
-        不看 `box_index` 的话，只要粘过一次，之后拖动任何框都会把粘贴区间
-        里的内容写回槽，缓存槽就被意外改写。而且粘贴时副本会被
-        `_offset_overlapping_paste_group` 挪开避让，写回去的是挪过的位置，
-        模板会跟着悄悄变。
-        """
         if self._last_paste_slot is None or self._last_paste_count <= 0:
             return
         start = self._last_paste_start

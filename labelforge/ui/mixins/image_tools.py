@@ -1,8 +1,4 @@
-"""图像编辑面板入口：浮窗贴在主窗口右侧，处理结果显示在主画布上。
-
-面板只管收集操作项，原图与处理链都在这里：切换图片、跑链、把关结果写进
-`current_background`，关面板时把主界面那张图载回来。
-"""
+# 图像编辑面板入口：浮窗贴在主窗口右侧，处理结果显示在主画布上。
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QImage, QPixmap
 
@@ -14,7 +10,7 @@ _REFRESH_DELAY_MS = 150
 
 class ImageToolsMixin:
     def _current_image_path(self):
-        """当前编辑的图；未加载数据集时返回空串。"""
+        # 当前编辑的图；未加载数据集时返回空串。
         images = getattr(self, 'background_images', None) or []
         index = getattr(self, 'current_background_index', -1)
         if 0 <= index < len(images):
@@ -22,7 +18,7 @@ class ImageToolsMixin:
         return ""
 
     def _open_image_tools(self):
-        """打开图像编辑面板（非模态，画布仍可操作）。"""
+        # 打开图像编辑面板（非模态，画布仍可操作）。
         from ..image_tools_panel import ImageToolsPanel
         from ..dialog_helpers import place_within
 
@@ -63,7 +59,6 @@ class ImageToolsMixin:
         self._image_tools_reload()
 
     def _discard_image_tools_panel(self):
-        """内部重开时丢掉旧面板：不走用户关闭那套恢复流程，也不留残余连接。"""
         panel = getattr(self, '_image_tools_panel', None)
         timer = getattr(self, '_image_tools_debounce', None)
         if timer is not None:
@@ -77,7 +72,7 @@ class ImageToolsMixin:
         panel.deleteLater()
 
     def _image_tools_reload(self):
-        """按主界面当前图重读原图，然后重算预览。同一张图不重读。"""
+        # 按主界面当前图重读原图，然后重算预览。同一张图不重读。
         from ..image_tools_panel import _flatten_alpha
 
         panel = getattr(self, '_image_tools_panel', None)
@@ -96,13 +91,12 @@ class ImageToolsMixin:
             return
 
         self._image_tools_original = _flatten_alpha(image)
-        # 换图后旧选区按像素坐标复用会在新图上错位，直接清掉
         if isinstance(getattr(self, 'image_tools_regions', None), list):
             self.image_tools_regions.clear()
         self._image_tools_apply()
 
     def _image_tools_preview_limit(self):
-        """预览处理的上限边长：只查看不保存，按画布尺寸留一点余量即可。"""
+        # 预览处理的上限边长：只查看不保存，按画布尺寸留少量余量即可。
         return max(256, int(self.canvas.width() * 1.5))
 
     def _schedule_image_tools_apply(self, *_args):
@@ -113,7 +107,7 @@ class ImageToolsMixin:
         timer.start()
 
     def _image_tools_apply(self):
-        """跑一遍处理链，把结果画到主画布上。"""
+        # 跑一遍处理链，把结果画到主画布上。
         from ...engine import image_tools as it
 
         original = getattr(self, '_image_tools_original', None)
@@ -126,7 +120,6 @@ class ImageToolsMixin:
         specs = panel.checked_specs(source.width(), source.height())
         geometric = any(it.is_geometric(spec["name"]) for spec in specs)
         # 图像编辑期间标注框一律不画（见 canvas_renderer 的
-        # `_hide_detection_boxes`），提示常显，与有没有勾处理项无关。
         panel.set_status(tr("预览中, 标注已隐藏"))
 
         # 没有任何处理项时原样显示原图：降采样再放大回来会把细纹理抹平
@@ -146,12 +139,7 @@ class ImageToolsMixin:
         self._image_tools_swap_background(QPixmap.fromImage(result))
 
     def _image_tools_swap_background(self, pixmap):
-        """换画布上的图并按新尺寸重算视图。
-
-        几何类操作会改尺寸：原图与处理结果宽高不同，沿用旧缩放比会让图
-        顶出画布边缘（按住看原图时最明显）。未手动缩放时按新图重新适配，
-        手动缩放过则只把偏移夹回可视范围，保持用户的缩放比例。
-        """
+        # 换画布上的图并按新尺寸重算视图。
         self.current_background = pixmap
         canvas = getattr(self, 'canvas', None)
         if canvas is None:
@@ -164,7 +152,7 @@ class ImageToolsMixin:
         canvas.update()
 
     def _image_tools_mask(self, panel, it, source):
-        """所有选区的并集蒙版；没有选区时返回 None（整图生效）。"""
+        # 所有选区的并集蒙版；没有选区时返回 None（整图生效）。
         if not panel.mask_enabled():
             return None
         selections = panel.selections()
@@ -185,14 +173,11 @@ class ImageToolsMixin:
                       QImage.Format_Grayscale8).copy()
 
     def _image_tools_on_item_clicked(self, _item=None):
-        """主界面换了当前图：重读原图并重算。"""
+        # 主界面换了当前图：重读原图并重算。
         self._image_tools_reload()
 
     def _image_tools_render_full(self):
-        """按原图尺寸跑一遍处理链，返回 (结果, 处理项)。
-
-        预览是降采样后再缩回去的，像素已经变过；落盘必须重跑，不能存预览。
-        """
+        # 按原图尺寸跑一遍处理链，返回 (结果, 处理项)。
         from ...engine import image_tools as it
 
         original = getattr(self, '_image_tools_original', None)
@@ -208,7 +193,7 @@ class ImageToolsMixin:
         return it.apply_chain(original, specs, seed=0), specs
 
     def _image_tools_compare(self, show_original):
-        """按住看原图，松开回到处理结果。"""
+        # 按住看原图，松开回到处理结果。
         original = getattr(self, '_image_tools_original', None)
         if original is None:
             return
@@ -227,7 +212,6 @@ class ImageToolsMixin:
         self._image_tools_apply()
 
     def _image_tools_output_dir(self):
-        """本次运行的输出目录：另存为选过就用那个，否则 <数据集同级>/export/edit。"""
         from ...engine import image_tools as it
 
         remembered = getattr(self, '_image_tools_out_dir', '')
@@ -237,7 +221,7 @@ class ImageToolsMixin:
         return it.default_output_dir(path) if path else ''
 
     def _image_tools_save_new(self):
-        """按处理项命名，写进本次运行的输出目录（默认与数据集同级的 export/edit）。"""
+        # 按处理项命名，写进本次运行的输出目录（默认与数据集同级的 export/edit）。
         import os
 
         from ...engine import image_tools as it
@@ -257,7 +241,7 @@ class ImageToolsMixin:
                 f"{tr('已生成新图')}: {os.path.basename(target)}")
 
     def _image_tools_save_copy(self):
-        """另存到指定位置，原图与标注都不动。"""
+        # 另存到指定位置，原图与标注都不动。
         import os
 
         from ...engine import image_tools as it
@@ -281,7 +265,6 @@ class ImageToolsMixin:
                 f"{tr('已保存')}: {os.path.basename(target)}")
 
     def _image_tools_ask_save_path(self, default):
-        """另存为的目标路径；用户取消时返回空串。"""
         from PySide6.QtWidgets import QFileDialog
 
         target, _filter = QFileDialog.getSaveFileName(
@@ -290,7 +273,7 @@ class ImageToolsMixin:
         return target
 
     def _image_tools_write(self, image, path):
-        """写盘；处理不碰原图，写成功只回报路径。"""
+        # 写盘；处理不碰原图，写成功只回报路径。
         from ...engine import image_tools as it
 
         if not it.save_result(image, path):
@@ -303,12 +286,11 @@ class ImageToolsMixin:
         if panel is not None:
             panel.flash_status(text)
     def _image_tools_step(self, direction):
-        """按主界面的切图规则前后翻一张，翻完重算预览。"""
+        # 按主界面的切图规则前后翻一张，翻完重算预览。
         self.switch_background(direction)
         self._image_tools_reload()
 
     def _image_tools_close(self):
-        """用户关面板：解锁画布，把主界面原来那张图载回来。"""
         panel = getattr(self, '_image_tools_panel', None)
         timer = getattr(self, '_image_tools_debounce', None)
         self._image_tools_panel = None

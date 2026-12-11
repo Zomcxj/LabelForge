@@ -1,16 +1,4 @@
-"""诊断探针：追踪「json 为什么不见了」。
-
-这是临时排查工具，不是产品功能。用来回答一个问题：
-
-    某个 sidecar json 到底是谁删的？还是从来就没写过？
-
-做法是在所有会改动/删除 sidecar 的位置埋点，把「谁、对哪个文件、当时
-文件在不在、shapes 有几条」写进日志；同时在切图时记录当前图的 json 状态。
-复现一次出问题的流程，日志即可指出删除动作来自哪一处，不必靠猜。
-
-开启：环境变量 `LABELFORGE_TRACE_JSON=1`（调试版可执行文件默认开启）。
-关闭：不设该变量。正常版本完全不受影响——所有埋点先问 `_on()`。
-"""
+# 诊断探针：追踪标注 JSON 的写入与删除（临时排查工具，不是产品功能）。
 import os
 import traceback
 
@@ -20,10 +8,6 @@ _ON = None
 
 
 def _on():
-    """是否开启探针。默认关；`LABELFORGE_TRACE_JSON=1` 时开。
-
-    旧名 `PASTELABEL_TRACE_JSON` 仍然认，免得老排查脚本失效。
-    """
     global _ON
     if _ON is None:
         value = os.environ.get('LABELFORGE_TRACE_JSON',
@@ -33,7 +17,6 @@ def _on():
 
 
 def _shapes_count(json_path):
-    """"文件里 shapes 有几条"，用于日志；读不出来返回 None。"""
     try:
         import json
         with open(json_path, 'r', encoding='utf-8') as f:
@@ -47,7 +30,7 @@ def _shapes_count(json_path):
 
 
 def trace(where, json_path, **extra):
-    """记一条 sidecar 相关的事件（只有开启时才写）。"""
+    # 记一条 sidecar 相关的事件（只有开启时才写）。
     if not _on():
         return
     exists = os.path.exists(json_path) if json_path else None
@@ -58,7 +41,6 @@ def trace(where, json_path, **extra):
 
 
 def trace_delete(where, json_path, survived):
-    """记一次「删除 sidecar 的尝试」，带调用栈——这是定位凶手的关键。"""
     if not _on():
         return
     stack = ' <- '.join(
@@ -71,11 +53,6 @@ def trace_delete(where, json_path, survived):
 
 
 def trace_load_result(index, image_path, memory_boxes, from_cache):
-    """记一次「切到这张图后到底读到几个框」。
-
-    这是验证缓存修复的关键一行：磁盘上有框而内存是 0，就是老 bug 复发。
-    `from_cache=True` 表示命中缓存、没读盘。
-    """
     if not _on():
         return
     json_path = f"{os.path.splitext(image_path)[0]}.json" if image_path else None

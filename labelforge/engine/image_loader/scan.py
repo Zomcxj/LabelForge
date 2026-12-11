@@ -1,4 +1,4 @@
-"""数据集侧车 JSON 扫描：标签/计数/状态，以及后台扫描 worker。"""
+# 数据集侧车 JSON 扫描：标签/计数/状态，以及后台扫描 worker。
 import os
 import json
 import concurrent.futures
@@ -18,18 +18,7 @@ __all__ = [
 
 def scan_dataset_full(image_paths, is_interrupted=None, progress_cb=None,
                       tasks_out=None):
-    """一趟走完，返回 (标签集合, {标签: 数量}, {图片路径: 状态})。
-
-    每份 sidecar 只解析一次，标签计数与逐图状态一起得到，
-    大列表因此不需要再扫第二遍 JSON。
-
-    progress_cb：每处理 PROGRESS_BATCH 条就回调一次 {路径: 状态}，
-    调用方可以把中间结果先填进界面，不用等整份数据集跑完
-    （大列表的状态圆点因此是一个个亮起来的）。
-
-    tasks_out: optional dict filled with {label: set(task_types)} during the
-    same pass, so the stats dialog can show 框类型 without rescanning.
-    """
+    # 一趟走完，返回 (标签集合, {标签: 数量}, {图片路径: 状态})。
     PROGRESS_BATCH = 200
     counts = {}
     statuses = {}
@@ -99,16 +88,7 @@ def scan_dataset_full(image_paths, is_interrupted=None, progress_cb=None,
 
 
 def collect_background_label_stats_and_tasks(image_paths, is_interrupted=None):
-    """一次扫描同时得到 {label: count} 与 {label: set(task_types)}。
-
-    统计弹窗原先分别调 `collect_background_label_counts()` 与
-    `collect_background_label_tasks()`，把每个 sidecar json 解析了两遍，
-    而且都在 UI 线程上，数据集一大就要好几秒。这里复用
-    `scan_dataset_full()` 的单趟解析：它本来就在同一次读取里同时产出
-    counts 与 tasks。
-
-    返回 `(counts, tasks)`；两者都是普通 dict（tasks 的值仍为 set）。
-    """
+    # 一次扫描同时产出标签计数与任务统计，返回 (counts, tasks)。
     tasks = {}
     _labels, counts, _statuses = scan_dataset_full(
         image_paths, is_interrupted=is_interrupted, tasks_out=tasks)
@@ -116,12 +96,7 @@ def collect_background_label_stats_and_tasks(image_paths, is_interrupted=None):
 
 
 class DatasetStatsScanWorker(QThread):
-    """在后台为统计弹窗扫一遍数据集（counts + 框类型）。
-
-    与 `DatasetLabelScanWorker` 的区别：那个服务背景列表的标签/状态扫描、
-    结果走 `labels_scanned` 缓存；这个只服务统计弹窗的一次性查询，结果直接
-    回传，不改动任何缓存状态。
-    """
+    # 在后台为统计弹窗扫一遍数据集（counts + 框类型）。
     stats_ready = Signal(object, object)
 
     def __init__(self, image_paths, parent=None):
@@ -142,7 +117,7 @@ class DatasetStatsScanWorker(QThread):
 
 
 def count_labels_in_json(json_path):
-    """Parse a LabelMe JSON and return {label: shape_count}, or None on error."""
+    # Parse a LabelMe JSON and return {label: shape_count}, or N。
     try:
         with open(json_path, 'r', encoding='utf-8') as f:
             data = json.load(f)
@@ -164,7 +139,7 @@ _count_labels_in_json = count_labels_in_json
 
 
 def collect_background_label_counts(image_paths, is_interrupted=None):
-    """统计所有背景图 sidecar JSON 里每个形状出现的次数。"""
+    # 统计所有背景图 sidecar JSON 里每个形状出现的次数。
     counts = {}
     pending = []
     for image_path in image_paths:
@@ -186,7 +161,7 @@ def collect_background_label_counts(image_paths, is_interrupted=None):
 
 
 def _scan_label_tasks_in_json(json_path):
-    """Return {label: set(shape_task_type)} for one sidecar JSON, or None."""
+    # Return {label: set(shape_task_type)} for one sidecar JSON。
     try:
         with open(json_path, 'r', encoding='utf-8') as f:
             data = json.load(f)
@@ -208,7 +183,7 @@ def _scan_label_tasks_in_json(json_path):
 
 
 def collect_background_label_tasks(image_paths, is_interrupted=None):
-    """按标签汇总 sidecar 里的任务类型（det/seg/pose/obb）。"""
+    # 按标签汇总 sidecar 里的任务类型（det/seg/pose/obb）。
     tasks = {}
     pending = []
     for image_path in image_paths:
@@ -230,7 +205,7 @@ def collect_background_label_tasks(image_paths, is_interrupted=None):
 
 
 class DatasetLabelScanWorker(QThread):
-    """在 UI 线程之外扫描一份固定的数据集快照。"""
+    # 在 UI 线程之外扫描一份固定的数据集快照。
     labels_scanned = Signal(int, tuple, object, object, object, object)
     statuses_progress = Signal(int, tuple, object)
 

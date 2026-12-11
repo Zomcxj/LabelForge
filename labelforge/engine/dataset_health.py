@@ -1,8 +1,4 @@
-"""数据集健康诊断：纯逻辑，无 Qt 控件依赖。
-
-扫描标注 sidecar 采集逐框几何，计算类别/尺寸/长宽比/IoU 分布并生成建议。
-只读：不写盘、不改标注、不持久化结果。
-"""
+# 数据集健康诊断：纯逻辑，无 Qt 控件依赖。
 import json
 import math
 import os
@@ -15,7 +11,7 @@ from ..core.config import QUALITY_LINT_CONFIG
 
 
 def _finite_float(value):
-    """转 float；非数值或非有限值（NaN/Inf）返回 None，调用方跳过该框。"""
+    # 转 float；非数值或非有限值（NaN/Inf）返回 None，调用方跳过该框。
     try:
         value = float(value)
     except (TypeError, ValueError):
@@ -59,12 +55,7 @@ def _shape_is_paste(shape):
 
 
 def _shape_dedupe_key(shape):
-    """跨两份 sidecar 的去重键：类别 + 几何 + paste 标志。
-
-    save_json 会把当前图的检测框同时写进原目录与输出目录 sidecar，
-    不按内容去重会把同一个框计两次。内存框用 is_paste、磁盘 shape 用
-    flags.paste，两者必须视为同一标志，否则同几何贴图会计两次。
-    """
+    # 跨两份 sidecar 的去重键：类别 + 几何 + paste 标志。
     try:
         rect = _bbox(shape)
     except Exception:
@@ -80,12 +71,7 @@ def _shape_dedupe_key(shape):
 
 
 def _read_output_sidecar(path):
-    """输出目录 sidecar（贴图实际落盘处）里的贴图 shapes。
-
-    保存名是 `{prefix}_{stem}.json`（前缀用户可自由输入），按文件名匹配；
-    非贴图框是保存时的副本，不作为来源，避免复活已删除/移动的框。
-    无匹配文件或全部损坏时返回 None（未加载分支据此判定图片未被标注）。
-    """
+    # 输出目录 sidecar（贴图实际落盘处）里的贴图 shapes。
     output_dir = PathUtils.get_output_dir(path)
     found = None
     for sidecar in output_sidecar_paths(path, output_dir):
@@ -99,11 +85,7 @@ def _read_output_sidecar(path):
 
 
 def _merge_shapes(primary, secondary):
-    """原始 sidecar 全量保留；输出目录 sidecar 按主侧内容去重后追加。
-
-    primary 内部不去重：同侧 sidecar 的重复框是真实标注数据，IoU 直方图
-    正是要暴露这类重复；去重只用于消除同一框在两份 sidecar 的副本。
-    """
+    # 原始 sidecar 全量保留；输出目录 sidecar 按主侧内容去重后追加。
     merged = []
     seen = set()
     for shape in primary or []:
@@ -124,7 +106,7 @@ def _merge_shapes(primary, secondary):
 
 
 def collect_shape_geometry(image_paths, memory_boxes=None, is_interrupted=None):
-    """采集逐框几何。已加载图以内存为准（空内存槽回读磁盘）；贴图单独归类。"""
+    # 采集逐框几何。已加载图以内存为准（空内存槽回读磁盘）；贴图单独归类。
     image_paths = list(image_paths or [])
     memory_boxes = memory_boxes or {}
     boxes = []
@@ -137,7 +119,6 @@ def collect_shape_geometry(image_paths, memory_boxes=None, is_interrupted=None):
         memory_shapes = list(memory_boxes.get(index) or []) if loaded else None
         if memory_shapes:
             return index, _merge_shapes(memory_shapes, _read_output_sidecar(path))
-        # 空内存槽只代表"未加载"，不代表"已清空"：磁盘有就回读
         original = _read_json_shapes(json_path)
         output = _read_output_sidecar(path)
         if original is None and output is None:
@@ -174,7 +155,7 @@ def collect_shape_geometry(image_paths, memory_boxes=None, is_interrupted=None):
 
 
 def collect_paste_geometry(canvas_items_dict):
-    """从 {index: [PasteItem 或旧三元组, ...]} 提取贴图几何。"""
+    # 从 {index: [PasteItem 或旧三元组, ...]} 提取贴图几何。
     boxes = []
     for index, items in (canvas_items_dict or {}).items():
         for entry in items or []:
@@ -205,7 +186,7 @@ def collect_paste_geometry(canvas_items_dict):
 
 
 def merge_paste_geometry(disk_boxes, memory_boxes):
-    """合并磁盘与内存贴图：同一位置以内存为准（内存含未保存的最新状态）。"""
+    # 合并磁盘与内存贴图：同一位置以内存为准（内存含未保存的最新状态）。
     def _key(box):
         return (box.get('image_index'), round(float(box.get('x', 0)), 1),
                 round(float(box.get('y', 0)), 1),
@@ -315,7 +296,7 @@ def compute_health(boxes):
 
 
 def _advice_item(key, **params):
-    """建议项：{key, params}，由 UI 端 tr(key).format(**params) 渲染。"""
+    # 建议项：{key, params}，由 UI 端 tr(key).format(**params) 渲染。
     return {'key': key, 'params': params}
 
 
@@ -367,7 +348,7 @@ from PySide6.QtCore import QThread, Signal
 
 
 class DatasetHealthWorker(QThread):
-    """后台扫描数据集并计算健康统计。"""
+    # 后台扫描数据集并计算健康统计。
     health_ready = Signal(object)
 
     def __init__(self, image_paths, memory_boxes=None, canvas_items_dict=None,

@@ -1,4 +1,4 @@
-"""工具栏的界面构建混入类。"""
+# 工具栏的界面构建混入类。
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QCheckBox, QFrame
 from PySide6.QtGui import QIcon
 from PySide6.QtCore import Qt
@@ -10,10 +10,9 @@ from ..i18n import t as tr
 
 
 class ToolbarMixin:
-    """工具栏的控件与行为。"""
+    # 工具栏的控件与行为。
 
     def init_ui(self):
-        """初始化用户界面"""
         central_widget = QWidget()
         main_layout = QVBoxLayout(central_widget)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -44,7 +43,6 @@ class ToolbarMixin:
         self.statusBar().addWidget(self.status_label, 1)
 
         # 常驻右下角：当前图片会按哪种任务导出（det / seg / obb / pose）。
-        # 走 addPermanentWidget 以免被 status_label 的拉伸挤掉。
         self.export_task_label = QLabel("")
         self.export_task_label.setObjectName("exportTaskLabel")
         self.export_task_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -52,7 +50,7 @@ class ToolbarMixin:
         self.statusBar().show()
 
     def _create_toolbar(self, layout):
-        """创建工具栏"""
+        # 创建工具栏。
         toolbar_widget = QWidget()
         toolbar_widget.setObjectName("toolbar")
         upload_layout = QHBoxLayout(toolbar_widget)
@@ -103,14 +101,12 @@ class ToolbarMixin:
         upload_layout.addWidget(self.upload_paste_label_btn)
 
         upload_layout.addSpacing(2)
-        # 视频抽帧：在「标签:」两个导入图标与「模型推理:」之间；点击打开配置弹窗
         self.video_lbl = QLabel(tr("视频:"))
         upload_layout.addWidget(self.video_lbl)
         self.video_load_btn = self._create_svg_button(
             SVG_VIDEO, self._open_video_extract,
             tr("视频抽帧:"), label_color, "labelBtn"
         )
-        # cv2 缺失时置灰并说明原因，不让用户点了才看到报错
         try:
             import cv2  # noqa: F401
         except ImportError:
@@ -176,7 +172,7 @@ class ToolbarMixin:
         layout.addWidget(toolbar_widget)
 
     def _create_svg_button(self, svg_data, slot, tooltip, color, obj_name=None):
-        """创建 SVG 图标按钮"""
+        # 创建 SVG 图标按钮。
         btn = QPushButton("")
         btn.setObjectName(obj_name or "iconBtn")
         btn.setIcon(QIcon(_load_svg_icon(svg_data, 14, color)))
@@ -186,7 +182,7 @@ class ToolbarMixin:
         return btn
 
     def _add_separator(self, layout):
-        """添加垂直分隔线"""
+        # 添加垂直分隔线。
         sep = QFrame()
         sep.setObjectName("toolbarSep")
         sep.setFrameShape(QFrame.VLine)
@@ -195,12 +191,12 @@ class ToolbarMixin:
         layout.addWidget(sep)
 
     def _on_grid_changed(self):
-        """网格复选框状态变化"""
+        # 网格复选框状态变化。
         if hasattr(self, 'canvas'):
             self.canvas.update()
 
     def _init_checkboxes(self):
-        """初始化隐藏的复选框"""
+        # 初始化隐藏的复选框。
         self.show_labels_checkbox = QCheckBox(tr("显示BOX"))
         self.show_labels_checkbox.setObjectName("showBoxCb")
         self.show_labels_checkbox.setChecked(True)
@@ -239,7 +235,7 @@ class ToolbarMixin:
         self.show_grid_checkbox.stateChanged.connect(self._on_grid_changed)
 
     def _init_prefix_checkbox(self):
-        """初始化前缀复选框"""
+        # 初始化前缀复选框。
         self.prefix_checkbox = QCheckBox(tr("添加文件名前缀"))
         self.prefix_checkbox.setObjectName("prefixCb")
         self.prefix_checkbox.setChecked(True)

@@ -1,4 +1,4 @@
-"""侧边面板的界面构建混入类。"""
+# 侧边面板的界面构建混入类。
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, QFrame, QPushButton
 from PySide6.QtCore import Qt, QTimer, QRect
 from ...canvas import Canvas
@@ -8,10 +8,10 @@ from ..i18n import t as tr
 
 
 class PanelsMixin:
-    """侧边面板的控件与行为。"""
+    # 侧边面板的控件与行为。
 
     def _create_splitter(self):
-        """创建分割器"""
+        # 创建分割器。
         from PySide6.QtWidgets import QSizePolicy
 
         canvas_widget = QWidget()
@@ -68,12 +68,7 @@ class PanelsMixin:
         self.canvas_adjustment.raise_()
 
     def _sync_canvas_adjustment_visibility(self):
-        """画布显示面板跟随背景图：有图显示、无图隐藏。
-
-        可以随时被调用（包括绘制栈内）：这里只打脏标记，真正改可见性走
-        `singleShot(0)`，回到事件循环再执行。在 paintEvent 里直接
-        `setVisible()` 会重排布局，真实 Qt 下偶发 0xC0000005 崩溃。
-        """
+        # 画布显示面板跟随背景图：有图显示、无图隐藏。
         if self._canvas_panel_pending:
             return
         self._canvas_panel_pending = True
@@ -93,11 +88,7 @@ class PanelsMixin:
             self._position_canvas_adjustment(scroll)
 
     def _side_panel_geometry(self):
-        """右侧控制栏相对主窗口的矩形；还没建好时返回 None。
-
-        给「推理范围」弹窗定位用：它要摆在这块地方（悬浮在背景图列表上方），
-        而不是屏幕正中——居中会挡住画布。
-        """
+        # 右侧控制栏相对主窗口的矩形；还没建好时返回 None。
         widget = getattr(self, '_side_control_widget', None)
         if widget is None or self.width() <= 0:
             return None
@@ -119,7 +110,6 @@ class PanelsMixin:
         from PySide6.QtCore import QEvent
         scroll = getattr(self, '_canvas_scroll_area', None)
         if scroll is not None and event.type() == QEvent.Type.Resize:
-            # 退出时滚动区可能已析构，访问会触发 0xC0000005，因此包在 try 中
             try:
                 if obj is scroll.viewport():
                     self._position_canvas_adjustment(scroll)
@@ -128,7 +118,7 @@ class PanelsMixin:
         return super().eventFilter(obj, event)
 
     def _create_control_panel(self):
-        """创建控制面板"""
+        # 创建控制面板。
         control_widget = QWidget()
         control_layout = QVBoxLayout(control_widget)
         control_layout.setSpacing(6)
@@ -146,7 +136,7 @@ class PanelsMixin:
         return control_widget
 
     def _update_side_panel_stretches(self):
-        """展开的区块等高，折叠的只留标题栏。"""
+        # 展开的区块等高，折叠的只留标题栏。
         from PySide6.QtWidgets import QSizePolicy
 
         layout = getattr(self, '_side_control_layout', None)
@@ -172,7 +162,7 @@ class PanelsMixin:
                 layout.setStretchFactor(outer, 0)
 
     def _make_side_collapsible(self, title_key):
-        """建一个可折叠的侧边区块，箭头在标题左侧。"""
+        # 建一个可折叠的侧边区块，箭头在标题左侧。
         outer = QFrame()
         outer.setObjectName("sideCollapsible")
         outer_layout = QVBoxLayout(outer)

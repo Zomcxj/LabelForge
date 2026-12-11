@@ -20,25 +20,13 @@ def get_all_transforms() -> Dict[str, type]:
 
 
 def rgb888_buffer(image: QImage) -> bytearray:
-    """Format_RGB888 图的像素，拷成可写 bytearray。
-
-    PySide6 的 `bits()` 直接返回带长度的 `memoryview`：不要 `setsize`、没有
-    `asstring`，`bytes()` 就是整块像素的拷贝（PyQt5 那套 `setsize` +
-    `asstring(byteCount())` 在这里全都不存在）。
-
-    这里的 `bytes()` 拷贝是必须的另一个原因：`bits()` 返回的视图不持有
-    `image`，不拷贝而直接外泄会在 QImage 回收后指向垃圾内存。
-    """
+    # Format_RGB888 图的像素，拷成可写 bytearray。
     img = image.convertToFormat(QImage.Format_RGB888)
     return bytearray(bytes(img.bits()))
 
 
 def qimage_to_rgb_array(image: QImage) -> np.ndarray:
-    """QImage → (H, W, 3) uint8 RGB 数组。
-
-    单通道/灰度/带 alpha 的输入统一经 RGB888 转换：alpha 直接被丢弃。
-    `bytesPerLine()` 含 4 字节对齐填充，必须按步长切掉，不能按 width*3 读。
-    """
+    # QImage → (H, W, 3) uint8 RGB 数组。
     img = image.convertToFormat(QImage.Format_RGB888)
     w, h, stride = img.width(), img.height(), img.bytesPerLine()
     buf = np.frombuffer(bytes(img.bits()), np.uint8).reshape(h, stride)
@@ -46,12 +34,7 @@ def qimage_to_rgb_array(image: QImage) -> np.ndarray:
 
 
 def rgb_array_to_qimage(arr: np.ndarray) -> QImage:
-    """(H, W, 3) uint8 → QImage(Format_RGB888)。
-
-    QImage 不接管传入缓冲区的生命周期，末尾 `.copy()` 让图像自带像素，
-    否则缓冲区释放后图像指向垃圾内存。传 `arr.data` 而非 `arr.tobytes()`：
-    memoryview 不复制，`.copy()` 已经完成唯一一次必要拷贝。
-    """
+    # (H, W, 3) uint8 → QImage(Format_RGB888)。
     arr = np.ascontiguousarray(arr, dtype=np.uint8)
     h, w = arr.shape[:2]
     return QImage(arr.data, w, h, w * 3,
@@ -59,7 +42,7 @@ def rgb_array_to_qimage(arr: np.ndarray) -> QImage:
 
 
 def qimage_gray_to_array(image: QImage) -> np.ndarray:
-    """QImage → (H, W) uint8 灰度数组（任意格式先转 Grayscale8）。"""
+    # QImage → (H, W) uint8 灰度数组（任意格式先转 Grayscale8）。
     img = image.convertToFormat(QImage.Format_Grayscale8)
     w, h, stride = img.width(), img.height(), img.bytesPerLine()
     buf = np.frombuffer(bytes(img.bits()), np.uint8).reshape(h, stride)
@@ -67,11 +50,7 @@ def qimage_gray_to_array(image: QImage) -> np.ndarray:
 
 
 def map_box_points(box: dict, fn) -> dict:
-    """对框所有顶点应用 fn(x, y)->(x, y)，同步 bbox，并保留形状元信息。
-
-    rectangle 无 points 时用 4 个角点参与映射（旋转/翻转后取外接框），
-    polygon/rotation/point 直接映射原始点。不修改传入 box。
-    """
+    # 对框所有顶点应用 fn(x, y)->(x, y)，同步 bbox，并保留形状元信息。
     new_box = dict(box)
     points = box.get("points")
     if not points:

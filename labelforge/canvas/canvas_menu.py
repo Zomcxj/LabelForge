@@ -1,6 +1,4 @@
-"""
-Canvas 右键菜单 - 贴图标签管理
-"""
+# Canvas 右键菜单 - 贴图标签管理。
 import os
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu
@@ -11,19 +9,15 @@ from ..engine.paste_item import PasteItem, as_paste_item
 from ..ui import dialog_helpers
 from ..ui.i18n import t as tr
 
-# 右键菜单里「快速切换标签」两段的条数上限
 MAX_RECENT_LABELS = 3
 MAX_FREQUENT_LABELS = 5
 
 
 class CanvasMenuMixin:
-    """右键菜单逻辑"""
+    # 右键菜单逻辑。
 
     def _remember_recent_label(self, label, kind='box'):
-        """记录最近选定的标签，同一数据集内去重并保留最近 3 条。
-
-        kind='box' 记检测框标签，kind='paste' 记贴图标签，两份互不影响。
-        """
+        # 记录最近选定的标签，同一数据集内去重并保留最近 3 条。
         if not isinstance(label, str) or not label.strip():
             return
         label = label.strip()
@@ -34,10 +28,7 @@ class CanvasMenuMixin:
         setattr(self._editor, attr, recent[:MAX_RECENT_LABELS])
 
     def _quick_switch_labels(self, current_label):
-        """返回检测框快速切换用的标签：最近选定的在前，其后是数据集类别最多的。
-
-        两段之间与段内都不重复，也不含当前标签。
-        """
+        # 返回检测框快速切换用的标签：最近选定的在前，其后是数据集类别最多的。
         recent = [item for item in (getattr(self._editor, '_recent_labels', None) or [])
                   if isinstance(item, str) and item.strip() and item != current_label]
         recent = recent[:MAX_RECENT_LABELS]
@@ -60,13 +51,7 @@ class CanvasMenuMixin:
         return recent, frequent
 
     def _quick_paste_labels(self, current_label):
-        """返回贴图快速切换用的标签：最近选定的在前，其后按当前会话贴图数排序。
-
-        贴图标签与检测框标签是两套数据，统计源也不同：先用
-        `_get_session_paste_stats()`（会话内贴图项计数），剩余名额再用
-        贴图标签列表补齐 —— 后者是用户自己维护的一小组标签，通常只有几个，
-        但仍按上限截断，避免标签多时菜单变长。
-        """
+        # 返回贴图快速切换用的标签：最近选定的在前，其后按当前会话贴图数排序。
         recent = [item for item in
                   (getattr(self._editor, '_recent_paste_labels', None) or [])
                   if isinstance(item, str) and item.strip() and item != current_label]
@@ -113,15 +98,7 @@ class CanvasMenuMixin:
         return recent, frequent
 
     def _active_regions(self):
-        """当前模式该操作/显示的那份区域列表。
-
-        区域分成两份，各自属于一种模式：
-        - 贴图模式 → `paste_region_boxes`（贴图落点）
-        - 标注模式 → `region_boxes`（推理范围）
-
-        画布上所有区域相关的读写都经这里取列表，不要直接摸
-        `region_boxes`——否则贴图模式会改到推理的那份。
-        """
+        # 当前模式该操作/显示的那份区域列表。
         if getattr(self._editor, '_image_tools_active', False):
             if not isinstance(getattr(self._editor, 'image_tools_regions', None), list):
                 self._editor.image_tools_regions = []
@@ -135,20 +112,13 @@ class CanvasMenuMixin:
         return self._editor.region_boxes
 
     def _active_region_fixed(self):
-        """当前模式的区域是否已固定（两份各记各的）。"""
         if self._is_paste_mode():
             return bool(getattr(self._editor, 'paste_region_fixed', False))
         return bool(getattr(self._editor, 'region_fixed', False))
 
     @staticmethod
     def _rounded_menu(parent):
-        """建一个带圆角的右键悬浮菜单。
-
-        只写 QSS 的 `border-radius` 是不够的：QMenu 是顶层窗口，Qt 默认给它
-        一块不透明的方角窗口背景，圆角会被盖住（实测四角 alpha 仍为 255）。
-        必须同时打开 `WA_TranslucentBackground` 并去掉边框，角上的像素才会
-        真的被切掉。样式本身在 `theme.py` 的全局 `QMenu` 规则里。
-        """
+        # 建一个带圆角的右键悬浮菜单。
         menu = QMenu(parent)
         menu.setAttribute(Qt.WA_TranslucentBackground)
         menu.setWindowFlags(menu.windowFlags() | Qt.FramelessWindowHint
@@ -157,7 +127,7 @@ class CanvasMenuMixin:
 
     @staticmethod
     def _remove_index_from_mapping(mapping, removed_index):
-        """删除背景图后同步重排按图片索引保存的数据。"""
+        # 删除背景图后同步重排按图片索引保存的数据。
         return {
             (index - 1 if index > removed_index else index): value
             for index, value in mapping.items()
@@ -201,14 +171,7 @@ class CanvasMenuMixin:
                 and not getattr(self._editor, '_is_delete_view', False))
 
     def _region_at(self, mouse_pos, include_locked=False):
-        """返回鼠标位置下的区域索引（画布坐标转图像坐标判断）。
-
-        `include_locked=False`（默认）跳过已锁定的区域：锁定 = 「最底层、
-        不可修改」，所以它必须从交互里彻底消失，点上去直接落到
-        它下面的检测框或画布。只有「这里有没有区域」这类纯几何查询才传
-        `True`（比如往外拖文件的守卫，那里关心的是有没有东西挡着，与能否
-        编辑无关）。
-        """
+        # 返回鼠标位置下的区域索引（画布坐标转图像坐标判断）。
         regions = self._active_regions()
         if not regions:
             return None
@@ -235,27 +198,15 @@ class CanvasMenuMixin:
 
     @staticmethod
     def region_locked(region):
-        """这条区域是否被锁定。缺键视为未锁（老数据/新画的区域都是未锁）。"""
         return bool((region or {}).get('locked', False))
 
     def region_locked_at(self, index):
-        """第 index 条区域是否被锁定；越界或没有区域时返回 False。"""
         regions = self._active_regions()
         if not regions or not (0 <= index < len(regions)):
             return False
         return self.region_locked(regions[index])
 
     def set_region_locked(self, index, locked):
-        """锁定/解锁第 index 条区域；返回是否真的改了。
-
-        锁定的语义：
-        - 不锁定：画在检测框之上，和检测框一样可拖动/缩放/改顶点；
-        - 锁定：落到检测框之下，不可修改，点击也穿透到下面的框；
-        - 只是「不许在画布上改」，区域照常参与推理——锁不等于禁用。
-
-        锁只写在区域字典自己身上。`region_fixed`（右键菜单里的「固定区域」）
-        是贴图模式的全局开关，两者互不相干，不去动它。
-        """
         regions = self._active_regions()
         if not regions or not (0 <= index < len(regions)):
             return False
@@ -277,7 +228,7 @@ class CanvasMenuMixin:
         return True
 
     def _region_vertex_at(self, mouse_pos):
-        """返回鼠标位置下的区域多边形顶点 (index, vertex_index)。"""
+        # 返回鼠标位置下的区域多边形顶点 (index, vertex_index)。
         regions = self._active_regions()
         if not regions:
             return None
@@ -334,7 +285,7 @@ class CanvasMenuMixin:
 
     @staticmethod
     def _sync_region_bbox(region):
-        """多边形区域的外接框与 points 同步。"""
+        # 多边形区域的外接框与 points 同步。
         points = region.get('points') or []
         if not points:
             return
@@ -346,17 +297,7 @@ class CanvasMenuMixin:
         region['height'] = float(max(ys) - region['y'])
 
     def _region_handle_at(self, mouse_pos, index):
-        """返回区域缩放手柄名称：四角 + 四边都算。
-
-        四角 `tl/tr/bl/br` 改两个方向，四边 `t/b/l/r` 只改一个方向，
-        口径与检测框的缩放一致。
-
-        命中容差不写死像素：`handle_size` 是设计尺寸（8），实际比较用
-        `_region_handle_hit_size()`，它会随 `background_scale` 放大——图缩小
-        后区域框在屏上只有几十像素，固定 8px 的方框基本点不中。
-        四角优先于四边：角上同时落在两条边的
-        判定里，取角才能一次改两个方向。
-        """
+        # 返回区域缩放手柄名称：四角 + 四边都算。
         regions = self._active_regions()
         if not regions or not (0 <= index < len(regions)):
             return None
@@ -389,26 +330,11 @@ class CanvasMenuMixin:
         return None
 
     def _region_handle_hit_size(self):
-        """区域手柄的命中边长（画布像素）；与绘制共用 `_region_handle_size()`。
-
-        手柄只比检测框大一点、且不随缩放忽大忽小，所以这里跟检测框一样
-        是恒定像素（`_region_handle_size()`），不随 `background_scale` 变化。
-        命中区与绘制必须同源，否则会出现「看着能抓却抓不到」。
-        """
+        # 区域手柄的命中边长（画布像素）；与绘制共用 `_region_handle_size()`。
         return self._region_handle_size()
 
     def _region_handle_size(self):
-        """区域句柄边长（画布像素）= 检测框句柄 + 3，不随缩放变化。
-
-        句柄只比检测框大一点。关键点是不能缩放：检测框
-        `_draw_box_handles()` 用的是写死的 `DETECTION_BOX_CONFIG
-        ['resize_handle_size']`，无论 `background_scale` 是多少都是 8px。
-        区域若按 `handle_size / scale` 放大（上限 24），图一缩小句柄就会
-        变成检测框的两三倍大，所以这里取恒定值。
-
-        定义放在这里（与命中判定同一个类），绘制端 `_region_handle_draw_size()`
-        转调它，保证「看到的」就是「抓得到的」。
-        """
+        # 区域句柄边长（画布像素）= 检测框句柄 + 3，不随缩放变化。
         from ..core.config import DETECTION_BOX_CONFIG, REGION_HANDLE_EXTRA
         return DETECTION_BOX_CONFIG['resize_handle_size'] + REGION_HANDLE_EXTRA
 
@@ -430,7 +356,6 @@ class CanvasMenuMixin:
         menu.addAction(delete_action)
 
         menu.addSeparator()
-        # 传给抠图的是区域当前的字典内容，不是下标：菜单执行期间区域可能被删，
         # 下标会指到别的区域上。
         self._add_matte_action(menu, region=dict(regions[index]))
         self._add_region_actions(menu, fixed)
@@ -438,12 +363,6 @@ class CanvasMenuMixin:
         menu.exec_(QPoint(self.mapToGlobal(mouse_pos)))
 
     def _add_matte_action(self, menu, box=None, region=None):
-        """追加单个「抠图素材」项。
-
-        两种模式都保留，但标注模式只对检测框开放：区域在标注模式下是
-        推理范围，不当作可抠素材。没有抠图模型时置灰并说明先加载模型；
-        抠图只读区域/标注，不改标注数据，所以区域固定时同样可用。
-        """
         if box is None and not self._is_paste_mode():
             return None
         action = QAction(tr("抠图素材"), self)
@@ -458,11 +377,7 @@ class CanvasMenuMixin:
         return action
 
     def _add_region_actions(self, menu, fixed):
-        """追加 添加区域（矩形 / 多边形）、固定、清空 菜单项。
-
-        两种形状都提供入口：子系统的命中测试、拖动、缩放、轮廓绘制、贴图采样
-        与区域推理都已按矩形/多边形分别实现，缺的只是这两个入口。
-        """
+        # 追加 添加区域（矩形 / 多边形）、固定、清空 菜单项。
         add_rect_action = QAction(tr("添加区域（矩形）"), self)
         add_rect_action.setEnabled(not fixed)
         add_rect_action.triggered.connect(self._start_add_region)
@@ -473,14 +388,7 @@ class CanvasMenuMixin:
         add_poly_action.triggered.connect(self._start_add_region_polygon)
         menu.addAction(add_poly_action)
 
-        # 「固定区域」不用 `setCheckable`：Qt 会给可勾选项的文字额外缩进
-        # 一个 `PM_MenuButtonIndicator` 的宽度（本主题下 12px），于是它比同菜单
-        # 里其它项多空出一个字。按 Qt 画菜单项的口径复算，可勾选时缩进是
-        # [0, 12, 0]，去掉 checkable 后是 [0, 0, 0]。
-        #
-        # 但勾仍然要有，所以把勾画进文案本身：未固定显示「固定区域」，
-        # 已固定时在文案前加一个勾号，点一下照样来回切。这样勾看得见、
-        # 各项也严格左对齐。
+        # `PM_MenuButtonIndicator` 的宽度（本主题下 12px），与同菜单其它项不对齐。
         fix_action = QAction(
             tr("✔ 固定区域") if fixed else tr("固定区域"), self)
         fix_action.triggered.connect(self._toggle_fix_regions)
@@ -495,7 +403,6 @@ class CanvasMenuMixin:
         if self._active_region_fixed():
             return
         self.is_drawing_region = True
-        # 记下「这一次绘制是刚被 arm 的」：见 `_region_draw_armed()`。
         self._region_draw_armed_flag = True
         self.is_drawing_region_polygon = False
         self.temp_region_points = []
@@ -509,12 +416,11 @@ class CanvasMenuMixin:
         self.update()
 
     def _start_add_region_polygon(self):
-        """多边形区域：左键逐点加点，右键 / 双击 / Enter 完成，Backspace 退一点。"""
+        # 多边形区域：左键逐点加点，右键 / 双击 / Enter 完成，Backspace 退一点。
         if self._active_region_fixed():
             return
         self.is_drawing_region = False
         self.is_drawing_region_polygon = True
-        # 与矩形同样要打「被 arm 过」的标记，否则左键会被直接判为残留态
         self._region_draw_armed_flag = True
         self.temp_region_points = []
         self.selected_region = None
@@ -527,7 +433,7 @@ class CanvasMenuMixin:
         self.update()
 
     def _toggle_fix_regions(self):
-        """固定/取消固定当前模式那把锁（两份各记各的）。"""
+        # 固定/取消固定当前模式那把锁（两份各记各的）。
         new_state = not self._active_region_fixed()
         if self._is_paste_mode():
             self._editor.paste_region_fixed = new_state
@@ -574,11 +480,7 @@ class CanvasMenuMixin:
         self.update()
 
     def _find_detection_box_at(self, mouse_pos):
-        """查找鼠标位置下的检测框。
-
-        顺序与画布点选一致（关键点在最上层）。用正序遍历会先撞上包含关键点的
-        那个检测框，于是右键改的是框而不是点。
-        """
+        # 查找鼠标位置下的检测框。
         background_rect = self.get_background_rect()
         if not background_rect:
             return None
@@ -592,7 +494,7 @@ class CanvasMenuMixin:
         return None
 
     def _collect_dataset_labels(self):
-        """当前背景数据集里的全部标签，供检测框右键菜单使用。"""
+        # 当前背景数据集里的全部标签，供检测框右键菜单使用。
         labels = set()
         bg = getattr(self._editor, 'background_dataset_labels', None) or set()
         if isinstance(bg, (set, list, tuple)):
@@ -644,7 +546,7 @@ class CanvasMenuMixin:
         menu.exec_(QPoint(self.mapToGlobal(mouse_pos)))
 
     def _show_box_label_menu(self, box_index, mouse_pos):
-        """检测框右键修改标签菜单"""
+        # 检测框右键修改标签菜单。
         menu = self._rounded_menu(self)
 
         current_label = self._editor.detection_boxes[box_index].get("label", "")
@@ -682,13 +584,10 @@ class CanvasMenuMixin:
             menu.addAction(to_obb_action)
 
         menu.addSeparator()
-        # 传字典副本：菜单执行期间框可能被删/改，副本保证抠的是右键时那个框
         self._add_matte_action(menu, box=dict(box))
 
         menu.addSeparator()
 
-        # 快速切换区：只列「最近选定」与「类别最多」的短列表，合并为一个标签块。
-        # 全量标签走「修改标签…」的滚动对话框，菜单不会随类别数增长到超出屏幕。
         recent, frequent = self._quick_switch_labels(current_label)
         quick_labels = recent + frequent
         if quick_labels:
@@ -704,20 +603,7 @@ class CanvasMenuMixin:
         menu.exec_(QPoint(self.mapToGlobal(mouse_pos)))
 
     def _modify_box_label(self, box_index):
-        """修改这一个检测框的标签（不动同名的其它框）。
-
-        不能用 `rename_detection_label`：那是按标签名全局改名，
-        右键一个框会把当前图乃至整个数据集里所有同名框一起改掉。
-
-        这里只改选中的那一个框，复用 `_change_box_label()`——那条路径（右键
-        菜单里直接点已有标签）本来就是「只改一个」，颜色迁移、统计缓存
-        delta=1、写盘都齐了，不再另写一套。分组（`group_id`）它不管，这里
-        单独处理。
-
-        注意：如果用户想给整个类别改名，入口是背景图标签列表的
-        「修改标签」（`LabelManager.modify_label`，stats 模式），那里才是
-        按名字全改的语义。
-        """
+        # 修改这一个检测框的标签（不动同名的其它框）。
         if self._editor._is_delete_view:
             return
         if not (0 <= box_index < len(self._editor.detection_boxes)):
@@ -759,7 +645,6 @@ class CanvasMenuMixin:
             if self._editor.current_background_index >= 0:
                 self._editor.detection_boxes_dict[self._editor.current_background_index] = \
                     list(self._editor.detection_boxes)
-            # 只改了分组也要落盘，否则切图就丢
             lm = getattr(self._editor, 'label_manager', None)
             if lm is not None and hasattr(lm, '_save_detection_json_for_index'):
                 lm._save_detection_json_for_index(self._editor.current_background_index)
@@ -767,7 +652,7 @@ class CanvasMenuMixin:
             self.update()
 
     def _reset_box_rotation(self, box_index):
-        """将 OBB 旋转角度归零，恢复水平矩形。"""
+        # 将 OBB 旋转角度归零，恢复水平矩形。
         if not (0 <= box_index < len(self._editor.detection_boxes)):
             return
         box = self._editor.detection_boxes[box_index]
@@ -784,7 +669,7 @@ class CanvasMenuMixin:
         self.update()
 
     def _rotation_to_rectangle(self, box_index):
-        """将 OBB 转为普通矩形（丢弃旋转，保留外接框）。"""
+        # 将 OBB 转为普通矩形（丢弃旋转，保留外接框）。
         if not (0 <= box_index < len(self._editor.detection_boxes)):
             return
         box = self._editor.detection_boxes[box_index]
@@ -801,7 +686,7 @@ class CanvasMenuMixin:
         self.update()
 
     def _rectangle_to_rotation(self, box_index):
-        """将普通矩形转为 OBB（角度 0，points 为四角）。"""
+        # 将普通矩形转为 OBB（角度 0，points 为四角）。
         if not (0 <= box_index < len(self._editor.detection_boxes)):
             return
         box = self._editor.detection_boxes[box_index]
@@ -826,7 +711,7 @@ class CanvasMenuMixin:
             lm._save_detection_json_for_index(self._editor.current_background_index)
 
     def _change_box_label(self, box_index, new_label):
-        """切换单个检测框标签到数据集中已有标签。"""
+        # 切换单个检测框标签到数据集中已有标签。
         if self._editor._is_delete_view:
             return
         if not (0 <= box_index < len(self._editor.detection_boxes)):
@@ -881,7 +766,7 @@ class CanvasMenuMixin:
         menu.exec_(QPoint(self.mapToGlobal(mouse_pos)))
 
     def _restore_current_background(self):
-        """从移除路径恢复当前图片到工作路径"""
+        # 从移除路径恢复当前图片到工作路径。
         import shutil
         if not self._editor.background_images:
             return
@@ -921,8 +806,6 @@ class CanvasMenuMixin:
         menu.addAction(remove_action)
 
         # 区域那一整段只在贴图模式给：推理区域的增删改全部走
-        # 「推理范围」面板（`ScopePanel`），标注模式的右键不再留入口，
-        # 否则同一个推理区域有两个地方能改。
         # 贴图模式下的这段作用于贴图那份（`_active_regions()`）。
         if self._is_paste_mode():
             menu.addSeparator()
@@ -931,7 +814,7 @@ class CanvasMenuMixin:
         menu.exec_(QPoint(self.mapToGlobal(mouse_pos)))
 
     def _delete_current_label_file(self):
-        """删除当前图的 sidecar JSON，并清空内存里的框。"""
+        # 删除当前图的 sidecar JSON，并清空内存里的框。
         if self._editor._is_delete_view:
             return
         idx = self._editor.current_background_index
@@ -989,7 +872,7 @@ class CanvasMenuMixin:
                 self._editor.background_list.setCurrentRow(row)
 
     def _remove_current_background(self):
-        """从画布移除当前背景图（移到删除文件夹）"""
+        # 从画布移除当前背景图（移到删除文件夹）。
         import shutil
         if self._editor._is_delete_view:
             return
@@ -1092,7 +975,6 @@ class CanvasMenuMixin:
 
         menu.addSeparator()
 
-        # 与检测框一致：只列常用贴图标签一块，不随标签数增长；其余经「增加标签」新建。
         current_label = None
         if 0 <= item_index < len(self._editor.canvas_items):
             current_label = as_paste_item(self._editor.canvas_items[item_index]).label
@@ -1146,7 +1028,7 @@ class CanvasMenuMixin:
                 self.update()
 
     def _remove_paste_item(self, item_index):
-        """移除贴图项"""
+        # 移除贴图项。
         if self._editor._is_delete_view:
             return
         if 0 <= item_index < len(self._editor.canvas_items):
@@ -1158,11 +1040,7 @@ class CanvasMenuMixin:
             self.update()
 
     def _rotate_paste_item(self, item_index, degrees, record_undo=True):
-        """旋转贴图项。degrees=None 表示归零。
-
-        角度是顺时针、单位度，归一到 [0, 360)。非 0 时该贴图按 rotation
-        写盘（OBB 任务），归零回到 rectangle。
-        """
+        # 旋转贴图项。degrees=None 表示归零。
         if self._editor._is_delete_view:
             return
         items = getattr(self._editor, 'canvas_items', None) or []
@@ -1176,7 +1054,6 @@ class CanvasMenuMixin:
         else:
             angle = (item.angle + degrees) % 360.0
         # 换一个新对象再放回列表：撤销栈里存的是列表浅拷贝，原地改角度会让
-        # 「撤销旋转」拿回同一个（已被改过的）对象，等于撤销无效。
         items[item_index] = PasteItem(
             pixmap=item.pixmap, rect=item.rect, label=item.label, angle=angle,
             path=item.path,

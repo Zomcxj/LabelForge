@@ -38,7 +38,7 @@ class VerticalFlip(BaseTransform):
 
 
 def _flip_box_points(b, image_width, image_height, flip_x):
-    """翻转框：保留 shape_type/points/group_id（OBB/多边形/关键点）。"""
+    # 翻转框：保留 shape_type/points/group_id（OBB/多边形/关键点）。
     new_b = dict(b)
     if b.get("shape_type") == "point" and b.get("points"):
         px, py = b["points"][0]

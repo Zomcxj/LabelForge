@@ -1,8 +1,4 @@
-"""
-Windows DWM API 模块 - 设置标题栏深色/浅色模式
-兼容 Win10 1809+ (属性19) 和 Win10 1903+ / Win11 (属性20)
-优先使用 ctypes，不可用时使用 PowerShell
-"""
+# Windows DWM API 模块 - 设置标题栏深色/浅色模式。
 import sys
 import subprocess
 
@@ -13,7 +9,7 @@ _titlebar_states = {}
 
 
 def _refresh_window_frame(hwnd):
-    """强制 Windows 重新绘制非客户区（标题栏/边框）。"""
+    # 强制 Windows 重新绘制非客户区（标题栏/边框）。
     if sys.platform != 'win32' or not hwnd:
         return
     try:
@@ -57,13 +53,7 @@ def _init():
 
 
 def set_titlebar_dark(hwnd, dark, force_refresh=False):
-    """
-    设置 Windows 标题栏深色/浅色模式
-    :param hwnd: 窗口句柄 (int)
-    :param dark: True=深色标题栏, False=浅色标题栏
-    :param force_refresh: True 时强制刷新窗口框架，用于主题切换；
-                          普通弹窗打开时保持 False，避免 Win11 闪烁。
-    """
+    # 设置 Windows 标题栏深色/浅色模式。
     _init()
     if hwnd and _titlebar_states.get(hwnd) == dark and not force_refresh:
         return True

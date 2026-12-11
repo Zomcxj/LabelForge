@@ -1,4 +1,4 @@
-"""滑窗裁剪配置小窗：左参数（双向联动），右分离小图预览（绿=保留，红=空窗丢弃）。"""
+# 滑窗裁剪配置小窗：左参数（双向联动），右分离小图预览（绿=保留，红=空窗丢弃）。
 import os
 
 from PySide6.QtCore import Qt, QRect, QTimer
@@ -23,7 +23,7 @@ from ..engine.augmenter.crop import (
 
 
 class _CropPreview(QWidget):
-    """分离小图预览：各窗口拆成分离小图并排且均显示内容；绿=保留，红=空窗仅红框。"""
+    # 分离小图预览：各窗口拆成分离小图并排且均显示内容；绿=保留，红=空窗仅红框。
 
     _GAP = 6
 
@@ -43,7 +43,7 @@ class _CropPreview(QWidget):
         self.update()
 
     def _draw_window(self, p, dst, x0, y0, cw, ch):
-        """把原图 (x0,y0,cw,ch) 画进 dst；开启填充时先铺底色，越界区就露出填充色。"""
+        # 把原图 (x0,y0,cw,ch) 画进 dst；开启填充时先铺底色，越界区就露出填充色。
         if self._fill_rgb is None:
             p.drawImage(dst, self._image, QRect(x0, y0, cw, ch))
             return
@@ -108,8 +108,7 @@ class _CropPreview(QWidget):
                                      max(1, int(bw * sx)), max(1, int(bh * sy))))
                 p.restore()
             # 2px 细框在缩小后的预览图上几乎看不见。加粗到 3px，并沿边框
-            # 外侧再描一圈同色半透明的光晕（而不是整块盖住窗口内部——那样
-            # 会连同窗口内容与填充色一起染色）。
+            # 会连同窗口内容与填充色一并染色）。
             rect_color = QColor("#4CAF50") if kept else QColor("#ff3b30")
             halo = QColor(rect_color)
             halo.setAlpha(70)
@@ -126,7 +125,7 @@ class _CropPreview(QWidget):
 
 
 class CropConfigDialog(QDialog):
-    """裁剪参数配置；确定后面板取 spec() 写回 _crop_spec。"""
+    # 裁剪参数配置；确定后面板取 spec() 写回 _crop_spec。
 
     _LOCK_MAX = 2                       # 最多同时锁定 2 组，第 3 个挤掉最早锁的
     _LOCK_KEYS = ("size", "ov", "cnt")
@@ -188,7 +187,6 @@ class CropConfigDialog(QDialog):
             self._img.addItem(os.path.basename(p))
         self._clamp_ov_max()
         self._sync_counts()
-        # 初始 spec 也要过一遍补边上限：面板/模板传来的宽高可能本就超限，
         # 不在这里收口就会带着 33% 补边进界面，且没有任何提示。
         self._enforce_pad_cap("fill")
 
@@ -208,10 +206,10 @@ class CropConfigDialog(QDialog):
         self._vis.valueChanged.connect(lambda _v: self._debounce.start())
         self._img.currentIndexChanged.connect(self._on_image)
 
-        # ---- 顶部参数区：三列并排（原来是一整列竖排在左侧） ----
+        # ---- 顶部参数区：三列并排 ----
         # 三行的标签文字长短不一（裁剪尺寸 / 重叠 / 裁剪数量），各自 addWidget
-        # 会让输入框起点差出 20~60px，整块看着是歪的。这里给标签统一宽度，
-        # 输入框与 × 也统一宽度，三行的列就自然对齐了。
+        # 会让输入框起点相差 20~60px，整块呈现为歪斜。这里给标签统一宽度，
+        # 输入框与 × 也统一宽度，三行的列自然对齐。
         _LABEL_W = 132
         _SPIN_W = 64
         _COL_W = _SPIN_W * 2 + 22       # 两个输入框 + 中间的 ×
@@ -219,7 +217,7 @@ class CropConfigDialog(QDialog):
         _GAP = 6
 
         def _row(label_text, left, right, lock, extra=None):
-            """构造一行：定宽标签 + 两个定宽输入框 + 锁（列对齐）。"""
+            # 构造一行：定宽标签 + 两个定宽输入框 + 锁（列对齐）。
             lay = QHBoxLayout()
             lay.setSpacing(_GAP)
             lbl = QLabel(label_text)
@@ -235,7 +233,6 @@ class CropConfigDialog(QDialog):
             lay.addWidget(right)
             if extra is not None:
                 lay.addWidget(extra)
-            # 用 addStretch 把「参数组 + 锁」这一整块推到列宽边界，锁在三行里
             # 才会落在同一条竖线上；只靠前面的定宽做不到——行列那两个框更窄。
             lay.addStretch()
             lay.addWidget(lock, 0, Qt.AlignVCenter)
@@ -252,7 +249,7 @@ class CropConfigDialog(QDialog):
         col_a.addLayout(_row(tr("裁剪数量（行 × 列）"), self._rows, self._cols,
                              self._lock_cnt))
         for _sb in (self._rows, self._cols):
-            _sb.setFixedWidth(46)       # 行列只到 128，3 位数够用
+            _sb.setFixedWidth(46)       
         col_a.addStretch()
 
         col_b = QVBoxLayout()
@@ -304,7 +301,6 @@ class CropConfigDialog(QDialog):
         top.addLayout(col_c, 1)
 
         btns = QHBoxLayout()
-        # 图例只用带色块的标签，不再另附一行「绿=保留 · 红=空窗丢弃」：
         # 色块里已经写了保留/空窗丢弃，再加一句是同一件事说两遍。
         btns.addWidget(self._make_legend_chip("#4CAF50", tr("保留")))
         btns.addWidget(self._make_legend_chip("#ff3b30", tr("空窗丢弃")))
@@ -325,11 +321,7 @@ class CropConfigDialog(QDialog):
     # ---- 工具 ----
 
     def _make_lock_btn(self):
-        """锁图标按钮，点击上锁/解锁。
-
-        用 checkable QPushButton 而非 QCheckBox：isChecked/setChecked/toggled 语义完全一致，
-        既有联动与测试无需改动，同时图标随状态切换、不再占一行文字宽度。
-        """
+        # 锁图标按钮，点击上锁/解锁。
         btn = QPushButton(self._LOCK_ICON_OFF)
         btn.setCheckable(True)
         btn.setFixedSize(28, 22)
@@ -340,7 +332,7 @@ class CropConfigDialog(QDialog):
         return btn
 
     def _make_legend_chip(self, color, text):
-        """图例色块：一个 8×8 圆角色块 + 12px 文字。"""
+        # 图例色块：一个 8×8 圆角色块 + 12px 文字。
         chip = QLabel(f'<span style="color:{color};">&#9632;</span>&nbsp;{text}')
         chip.setTextFormat(Qt.RichText)
         font = chip.font()
@@ -372,11 +364,7 @@ class CropConfigDialog(QDialog):
     # ---- 双向联动 ----
 
     def _apply_template(self, spec):
-        """套用最近模板：回填全部参数（含填充），其余按当前锁定状态重算。
-
-        回填前必须先放开区间：前一次的补边硬墙/锁定区间还留在控件上，
-        setValue(800) 会被旧范围静默钳成 352（模板值根本没生效）。
-        """
+        # 套用最近模板：回填全部参数（含填充），其余按当前锁定状态重算。
         controls = (self._w, self._h, self._ov_x, self._ov_y, self._rows, self._cols,
                     self._vis, self._square, self._fill,
                     self._fill_r, self._fill_g, self._fill_b)
@@ -411,12 +399,11 @@ class CropConfigDialog(QDialog):
         self._debounce.start()
 
     def _ov_hi_limit(self):
-        """重叠的硬上限（半窗 / 锁数量时 窗口−1）；填充模式的合规段也要叠加它。"""
+        # 重叠的硬上限（半窗 / 锁数量时 窗口−1）；填充模式的合规段也要叠加它。
         base = max(0, min(self._w.value(), self._h.value()))
         return base - 1 if "cnt" in self._lock_order else base // 2
 
     def _clamp_ov_max(self):
-        """重叠上限：数量锁定时放宽到 窗口−1（数量已锁死不会爆炸），否则半窗。"""
         limit = max(0, self._ov_hi_limit())
         self._ov_x.setMaximum(limit)
         self._ov_y.setMaximum(limit)
@@ -425,7 +412,7 @@ class CropConfigDialog(QDialog):
         return len(window_starts(length, size, max(0, min(ov, size - 1))))
 
     def _exact_size(self, length, size0, req, ov):
-        """窗口数对尺寸单调非增：返回使窗口数最接近 req 的尺寸（可精确则精确）。"""
+        # 窗口数对尺寸单调非增：返回使窗口数最接近 req 的尺寸（可精确则精确）。
         if self._axis_count(length, size0, ov) == req:
             return size0
         lo = max(1, min(ov, length - 1) + 1)
@@ -460,7 +447,7 @@ class CropConfigDialog(QDialog):
                 "cnt": self._lock_cnt}[key]
 
     def _on_lock(self, key, on):
-        """点第 3 个锁时挤掉最早锁的那个（轮转队列）。"""
+        # 点第 3 个锁时挤掉最早锁的那个（轮转队列）。
         if self._linking:
             return
         self._linking = True
@@ -478,14 +465,7 @@ class CropConfigDialog(QDialog):
         self._debounce.start()
 
     def _apply_readonly(self):
-        """锁满 2 个时管理第三项的自由度：区间可编辑，而不是一律置灰只读。
-
-        锁定两项不等于唯一确定第三项：
-          · 锁「重叠+数量」→ 尺寸是一段区间（如 1920 图上锁 3 列/重叠 88 有 305 个可行值）
-          · 锁「尺寸+数量」→ 重叠同理（两轴共用重叠，故取两轴可行区间的交集）
-          · 锁「尺寸+重叠」→ 数量是纯结果，没有任何自由度，才该只读
-        把输入范围收窄到可行区间，用户可以在区间内自由调，两项锁定永不被破坏。
-        """
+        # 锁满 2 个时管理第三项的自由度：区间可编辑，而不是一律置灰只读。
         full = len(self._lock_order) >= self._LOCK_MAX
         rw, rh = self._ref_size()
         if not full or not rw:
@@ -528,17 +508,13 @@ class CropConfigDialog(QDialog):
             wdg.setReadOnly(ro_cnt)
 
     def _relax_ranges(self):
-        """放开前一次的区间收窄，回到控件原始范围。
-
-        与 _set_ov 先放开重叠上限同理：不放开，本轮的派生值就会被前一次的区间钳掉。
-        收尾由 _apply_readonly 按当前锁定状态重新收窄。
-        """
+        # 放开前一次的区间收窄，回到控件原始范围。
         for spin in (self._w, self._h):
             spin.setRange(8, MAX_WINDOW)
         self._ov.setMaximum(4096)
 
     def _set_range(self, spin, lo, hi):
-        """把 spin 的范围收窄到 [lo, hi]；无解时退化为空区间并保持当前值可见。"""
+        # 把 spin 的范围收窄到 [lo, hi]；无解时退化为空区间并保持当前值可见。
         if hi < lo:
             lo = hi = spin.value()
         spin.setRange(int(lo), int(hi))
@@ -546,7 +522,6 @@ class CropConfigDialog(QDialog):
     # ---- 三量互推 ----
 
     def _set_ov(self, ov):
-        """赋重叠前先放开上限，避免被旧上限静默钳掉；收尾由 _clamp_ov_max 回钳。"""
         self._ov_x.setMaximum(4096)
         self._ov_y.setMaximum(4096)
         self._set(self._ov_x, ov)
@@ -556,14 +531,14 @@ class CropConfigDialog(QDialog):
         return self._exact_size(length, size_for_count(length, count, ov), count, ov)
 
     def _derive_sizes_from_ov(self, rw, rh, ov):
-        """重叠 + 数量 → 两轴尺寸。"""
+        # 重叠 + 数量 → 两轴尺寸。
         w = self._size_from_count(rw, self._cols.value(), ov)
         h = self._size_from_count(rh, self._rows.value(), ov)
         self._set(self._w, w)
         self._set(self._h, w if self._square.isChecked() else h)
 
     def _derive_size_for_count(self, axis):
-        """数量 → 该轴尺寸（重叠保持不动）。"""
+        # 数量 → 该轴尺寸（重叠保持不动）。
         rw, rh = self._ref_size()
         ov = self._ov.value()
         if axis == "cols":
@@ -578,7 +553,7 @@ class CropConfigDialog(QDialog):
                 self._set(self._w, h)
 
     def _derive_ov_from(self, axis, rw, rh):
-        """数量 + 尺寸 → 重叠。重叠两轴共用，须择一轴驱动。"""
+        # 数量 + 尺寸 → 重叠。重叠两轴共用，须择一轴驱动。
         if axis == "h":
             ov = overlap_for_count(rh, self._rows.value(), self._h.value())
         else:
@@ -586,12 +561,7 @@ class CropConfigDialog(QDialog):
         self._set_ov(ov)
 
     def _derive_flush_from_size(self, source, rw, rh):
-        """不开填充：由刚编辑的那一轴反推共用重叠，再让另一轴也恰好铺满。
-
-        约束是 n·c − (n−1)·ov = L，三量联动：重叠两轴共用一个值，故须择一轴驱动
-        （改宽用宽轴解、改高用高轴解），另一轴再按该重叠反推，于是两轴同时贴边。
-        某轴在目标数量下无整数解时保持不动，由 _sync_counts 显示实际数量。
-        """
+        # 不开填充：由刚编辑的那一轴反推共用重叠，再让另一轴也恰好铺满。
         cols, rows = self._cols.value(), self._rows.value()
         if source == "h":
             ov = exact_overlap_for_flush(rh, rows, self._h.value())
@@ -600,19 +570,14 @@ class CropConfigDialog(QDialog):
             ov = exact_overlap_for_flush(rw, cols, self._w.value())
             other_axis, other_len, other_cnt = "h", rh, rows
         if ov is None:
-            return                              # 当前数量下无精确解，保持用户输入
+            return                              
         self._set_ov(ov)
         c = size_for_flush(other_len, other_cnt, ov)
         if c is not None:
             self._set(self._w if other_axis == "w" else self._h, c)
 
     def _derive_flush_from_ov(self, rw, rh):
-        """不开填充：由重叠反推两轴尺寸，两轴都恰好铺满。
-
-        两轴都要解 n·c − (n−1)·ov = L：同一重叠未必让两轴同时整除，整除的那轴
-        精确铺满，不整除的那轴用 ceil 取最小可行窗口（末窗贴边、数量仍达标），
-        保证「改重叠」不会覆盖数量。
-        """
+        # 不开填充：由重叠反推两轴尺寸，两轴都恰好铺满。
         for spin, length, count in ((self._w, rw, self._cols.value()),
                                     (self._h, rh, self._rows.value())):
             c = size_for_flush(length, count, self._ov.value())
@@ -630,15 +595,10 @@ class CropConfigDialog(QDialog):
             self._set(self._h, v)
 
     def _relayout(self, source):
-        """按锁定状态重算派生量；source 是刚被编辑的字段。
-
-        锁定项永不被自动改，未锁项按锁定项反推；编辑某轴时由该轴驱动共用重叠，
-        另一轴再按新重叠反推。调用方需自行持有 _linking。
-        """
+        # 按锁定状态重算派生量；source 是刚被编辑的字段。
         rw, rh = self._ref_size()
         if not rw:
             return
-        # 先解除先前的区间收窄：否则新算出的派生值会被旧范围静默截断
         # （例如锁 cnt+ov 后改重叠，宽高反推值 734 会被旧下界 800 覆盖）。
         self._relax_ranges()
         locked = set(self._lock_order)
@@ -648,7 +608,6 @@ class CropConfigDialog(QDialog):
         if cnt_l and ov_l:                       # 尺寸是唯一未知量（区间）
             if source not in ("w", "h", "square"):
                 # 上下文变了（换图/开关填充/刚上锁）才反推一个具体尺寸；
-                # 用户手动调尺寸时必须尊重其选择，否则区间可编辑形同虚设
                 self._derive_sizes_from_ov(rw, rh, self._ov.value())
         elif cnt_l and size_l:                   # 重叠是唯一未知量（区间）
             if source != "ov":
@@ -680,8 +639,6 @@ class CropConfigDialog(QDialog):
                 self._derive_flush_from_ov(rw, rh)
             elif source in ("w", "h", "square") and not self._fill.isChecked():
                 # 不开填充：宽高与重叠互相反推，两轴都保持恰好铺满（同步）。
-                # 开填充则不反推——等步长落位下两轴不可能都精确，差多少补多少，
-                # 强行反推会覆盖用户设定的宽高。
                 # 仅在宽高确实被手动修改时反推：套模板/换图/开关填充时宽高是给定的，
                 # 派生会直接把模板值改掉。
                 self._derive_flush_from_size(source, rw, rh)
@@ -694,13 +651,7 @@ class CropConfigDialog(QDialog):
         self._infeasible = cnt_l and want != (self._rows.value(), self._cols.value())
 
     def _enforce_pad_cap(self, source):
-        """填充模式：补边不得超窗口 30%——超限值吸附到最近合规值，并收紧输入硬墙。
-
-        合规集合在固定重叠下是锯齿状多段（窗口数每变一次 pad 就跳回 0），故：
-          · 吸附：把违规值回退到最近（等距取较小）的合规值，只动刚编辑的那一项；
-          · 硬墙：把宽高/重叠的范围钳到「当前值所在的那一段」，用户拖不出超限值。
-        不开填充时不做任何处理（也不留提示）。
-        """
+        # 填充模式：补边不得超窗口 30%——超限值吸附到最近合规值，并收紧输入硬墙。
         if not self._fill.isChecked():
             self._pad_clamped = False
             return
@@ -720,10 +671,8 @@ class CropConfigDialog(QDialog):
                 self._set_ov(fixed)
                 clamped = True
         # 硬墙：把三项范围都钳到当前值所在的段（放最后，用吸附后的值定位）。
-        # 收窄范围本身也会钳住越界的当前值，同样算「吸附过」，必须提示。
         if self._apply_pad_walls(rw, rh):
             clamped = True
-        # 每轮都重算：提示要能随「调到合规值」自动消失，不能常驻
         self._pad_clamped = clamped or not self._pad_compliant(rw, rh)
 
     def _pad_compliant(self, rw, rh) -> bool:
@@ -734,12 +683,6 @@ class CropConfigDialog(QDialog):
                 <= PAD_MAX_PERCENT * self._h.value())
 
     def _apply_pad_walls(self, rw, rh) -> bool:
-        """把宽高/重叠的输入范围钳到「当前值所在的合规段」——用户拖不出超限值。
-
-        重叠的段必须同时叠加半窗上限：否则段会越过该上限，随后 _clamp_ov_max 再钳一次
-        就得到空区间，重叠值会被覆盖（实测 114 被钳到 100 后合规段失效）。
-        返回是否真的钳动了当前值（setRange 会顺带钳值，这属于静默改动，须提示）。
-        """
         ov = self._ov.value()
         changed = False
         for spin, length in ((self._w, rw), (self._h, rh)):
@@ -750,7 +693,6 @@ class CropConfigDialog(QDialog):
                 if spin.value() != before:
                     changed = True
         before_ov = self._ov.value()
-        # 段必须叠加半窗上限，否则 setRange 会把范围放宽到上限之外
         # （实测 (60,62) 的段为 (30,31)，半窗上限 30，不叠加就放行了 31）
         lim = self._ov_hi_limit()
         o_lo, o_hi = pad_compliant_overlap_run(rw, rh, self._w.value(),
@@ -808,7 +750,7 @@ class CropConfigDialog(QDialog):
         self._debounce.start()
 
     def _relayout_axis(self, axis, length, count, overlap):
-        """重算某一个维度，同时保持它的行数或列数不变。"""
+        # 重算某一个维度，同时保持它的行数或列数不变。
         minimum = max(8, overlap + 1)
         size = max(minimum, (length + (count - 1) * overlap + count - 1) // count)
         starts = window_starts(length, size, overlap, fill=self._fill.isChecked())
@@ -861,7 +803,7 @@ class CropConfigDialog(QDialog):
         return (self._fill_r.value(), self._fill_g.value(), self._fill_b.value())
 
     def _sync_fill_ui(self):
-        """未勾选填充时 RGB 输入禁用；色块始终显示当前色值。"""
+        # 未勾选填充时 RGB 输入禁用；色块始终显示当前色值。
         on = self._fill.isChecked()
         for sb in (self._fill_r, self._fill_g, self._fill_b):
             sb.setEnabled(on)
@@ -871,7 +813,7 @@ class CropConfigDialog(QDialog):
             "border:1px solid rgba(128,128,128,180);border-radius:4px;")
 
     def _on_fill(self, _checked):
-        """填充开关改变网格口径（等步长可越界 vs 贴边不越界），须重排。"""
+        # 填充开关改变网格口径（等步长可越界 vs 贴边不越界），须重排。
         self._sync_fill_ui()
         self._linking = True
         try:

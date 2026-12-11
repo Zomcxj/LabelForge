@@ -1,9 +1,4 @@
-"""视频抽帧 UI：弹窗配置、后台任务生命周期、完成后加载为数据集。
-
-工具栏的胶片图标打开配置弹窗（按钮位置不变）；弹窗按「开始」只发信号，
-任务由这里起后台线程。弹窗在任务期间保持打开并显示底部进度条，参数锁住；
-跑完（成功、失败或取消）由这里 `accept()` 关掉，结果再报给用户。
-"""
+# 视频抽帧 UI：弹窗配置、后台任务生命周期、完成后加载为数据集。
 import os
 
 from ..i18n import t as tr
@@ -11,7 +6,6 @@ from ..i18n import t as tr
 
 class VideoMixin:
     def _cv2_available(self):
-        """cv2 是否可用；缺失时视频入口置灰并说明原因。"""
         try:
             import cv2  # noqa: F401
         except ImportError:
@@ -21,11 +15,6 @@ class VideoMixin:
     # ---------- 配置弹窗 ----------
 
     def _open_video_extract(self):
-        """打开视频弹窗（抽帧 / 合成两个标签页）；按用户动作起对应任务。
-
-        弹窗不在这里关闭：任务跑完由 `_close_video_dialog` 关，这样进度条
-        能一直显示在用户眼前。
-        """
         if not self._cv2_available():
             self._video_warn(tr("未安装 opencv（cv2），视频功能不可用"))
             return
@@ -45,7 +34,6 @@ class VideoMixin:
             self._video_dialog = None
 
     def _on_video_start_requested(self, action, settings):
-        """弹窗按下「开始」：起对应任务；起不来就把原因写回弹窗提示区。"""
         from ..video_dialog import ACTION_COMPOSE, ACTION_RENDER
 
         if getattr(self, '_busy', False):
@@ -70,7 +58,7 @@ class VideoMixin:
             dialog.show_hint(message)
 
     def _close_video_dialog(self, result_text=None):
-        """任务收尾：弹窗里停进度、关掉窗口，再由调用方报结果。"""
+        # 任务收尾：弹窗里停进度、关掉窗口，再由调用方报结果。
         dialog = getattr(self, '_video_dialog', None)
         if dialog is None:
             return
@@ -80,7 +68,6 @@ class VideoMixin:
         dialog.accept()
 
     def _cancel_video_task(self):
-        """弹窗上按了「取消」：取消当前在跑的任务（弹窗留着显示进度）。"""
         worker = (getattr(self, '_video_worker', None)
                   or getattr(self, '_compose_worker', None)
                   or getattr(self, '_render_worker', None))
@@ -90,7 +77,6 @@ class VideoMixin:
     # ---------- 后台任务 ----------
 
     def _start_video_extract(self, settings):
-        """起后台抽帧线程；返回是否真的起了。"""
         if getattr(self, '_busy', False) or getattr(self, '_video_worker', None):
             return False
         from ..inference_workers import VideoExtractWorker
@@ -112,7 +98,6 @@ class VideoMixin:
         return True
 
     def _on_video_progress(self, done, total):
-        """进度只进弹窗；主窗口状态栏不再显示「抽帧中 x/x」。"""
         dialog = getattr(self, '_video_dialog', None)
         if dialog is not None:
             dialog.set_progress(done, total)
@@ -135,15 +120,9 @@ class VideoMixin:
         self._load_video_frames(result)
 
     def _load_video_frames(self, result):
-        """把抽出的图片加载为数据集。
-
-        走项目自带的文件夹加载入口，别自己拼：背景图列表（background_list）、
-        当前索引、分批加载与标签重扫都由它负责，少一步就会出现「画布有图、
-        列表里没有路径」。
-        """
+        # 把抽出的图片加载为数据集。
         from .. import i18n
 
-        # 抽帧输出的目录名可能与上次同名（_frames/_frames_2），但内容是新抽的，
         # 直接按目录重载，不复用旧的内存状态。
         self.load_background_folder(result.output_dir)
         self.status_label.setText(
@@ -161,7 +140,7 @@ class VideoMixin:
         worker.deleteLater()
 
     def _cancel_video_extract(self):
-        """请求取消；线程会在下一个采样点退出。"""
+        # 请求取消；线程会在下一个采样点退出。
         worker = getattr(self, '_video_worker', None)
         if worker is not None:
             worker.cancel()
@@ -174,11 +153,7 @@ class VideoMixin:
     # ---------- 合成 ----------
 
     def _compose_render_spec(self, options):
-        """把弹窗的叠加选项变成 `RenderSpec`；没有选项就返回 None。
-
-        类别色在这里（主线程）取好：`get_label_color` 会改缓存、写配置，
-        后台线程不能调用它。未取到颜色的类别使用渲染模块的默认色。
-        """
+        # 把弹窗的叠加选项变成 `RenderSpec`；没有选项就返回 None。
         if not options:
             return None
         from ...engine.video_render import RenderSpec
@@ -197,12 +172,10 @@ class VideoMixin:
             show_labels=bool(options.get("show_labels")),
             show_scores=bool(options.get("show_scores")),
             label_colors=colors,
-            # 字号不在这里定：留 0 让引擎按设置里的「类别名字号」算
             # （`video_render.label_font_pixels()`），与画布观感一致。
         )
 
     def _start_video_compose(self, settings):
-        """起后台合成线程；返回是否真的起了。完成后只报状态，不加载数据集。"""
         if getattr(self, '_busy', False) or getattr(self, '_compose_worker', None):
             return False
         from ..inference_workers import VideoComposeWorker
@@ -227,7 +200,6 @@ class VideoMixin:
         return True
 
     def _on_compose_progress(self, done, total):
-        """进度只进弹窗；主窗口状态栏不再显示「合成中 x/x」。"""
         dialog = getattr(self, '_video_dialog', None)
         if dialog is not None:
             dialog.set_progress(done, total)
@@ -263,7 +235,7 @@ class VideoMixin:
         worker.deleteLater()
 
     def _cancel_video_compose(self):
-        """请求取消；线程会在下一个采样点退出。"""
+        # 请求取消；线程会在下一个采样点退出。
         worker = getattr(self, '_compose_worker', None)
         if worker is not None:
             worker.cancel()
@@ -277,17 +249,12 @@ class VideoMixin:
 
     @staticmethod
     def _dataset_root_for(output_path):
-        """数据集与成片同级：<成片目录>/<成片主名>_dataset/。"""
+        # 数据集与成片同级：<成片目录>/<成片主名>_dataset/。
         parent = os.path.dirname(os.path.abspath(output_path))
         stem = os.path.splitext(os.path.basename(output_path))[0]
         return os.path.join(parent, f"{stem}_dataset")
 
     def _start_video_render(self, settings):
-        """起后台逐帧推理编码线程；返回是否真的起了。
-
-        需要已加载的模型：没模型就明确提示，不静默什么都不做。类别色与
-        范围都在这里（主线程）定稿，后台只负责逐帧跑。
-        """
         if getattr(self, '_busy', False) or getattr(self, '_render_worker', None):
             return False
         detector = getattr(self, '_detector', None)
@@ -363,7 +330,6 @@ class VideoMixin:
         return True
 
     def _on_render_progress(self, done, total):
-        """进度只进弹窗；主窗口状态栏不再显示「推理成片中 x/x」。"""
         dialog = getattr(self, '_video_dialog', None)
         if dialog is not None:
             dialog.set_progress(done, total)
@@ -390,7 +356,6 @@ class VideoMixin:
                 f"{result.duration:.3f} {tr('秒')}")
         self._close_video_dialog(tr("推理成片完成"))
         self.status_label.setText(text)
-        # 框已经画进像素了，明确说清不能再改，免得用户回头找标注
         message = (f"{tr('输出文件')}: {result.output_path}\n"
                    f"{tr('框已烧进画面，不能再改')}")
         if result.track_count or result.dropped_tracks:
@@ -413,7 +378,7 @@ class VideoMixin:
         worker.deleteLater()
 
     def _cancel_video_render(self):
-        """请求取消；线程会在下一帧退出。"""
+        # 请求取消；线程会在下一帧退出。
         worker = getattr(self, '_render_worker', None)
         if worker is not None:
             worker.cancel()

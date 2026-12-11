@@ -1,4 +1,4 @@
-"""ImageLoaderMixin：背景图/贴图/标签文件加载与选图切换。"""
+# ImageLoaderMixin：背景图/贴图/标签文件加载与选图切换。
 import os
 import json
 import time
@@ -24,10 +24,10 @@ __all__ = ["ImageLoaderMixin"]
 
 
 class ImageLoaderMixin:
-    """图片加载混入类 - 加载背景图、贴图、检测框"""
+    # 图片加载混入类 - 加载背景图、贴图、检测框。
 
     def _start_background_replacement(self):
-        """替换背景数据集之前，先让扫描结果与标签失效。"""
+        # 替换背景数据集之前，先让扫描结果与标签失效。
         self._pending_memory_index = None
         if hasattr(self, '_background_load_timer') and self._background_load_timer:
             self._background_load_timer.stop()
@@ -39,7 +39,6 @@ class ImageLoaderMixin:
             self.background_dataset_labels.clear()
         else:
             self.background_dataset_labels = set()
-        # 换数据集等于换一套类别，手动导入的也要清掉
         if hasattr(self, 'imported_background_labels'):
             self.imported_background_labels.clear()
         else:
@@ -61,7 +60,6 @@ class ImageLoaderMixin:
             self._background_label_scan_worker = None
 
     def _finish_background_replacement_without_scan(self):
-        """替换后没有可扫描的数据集时，清掉扫描状态。"""
         self._background_label_scan_in_progress = False
         self._background_label_scan_pending = False
         self._background_label_scan_completed = False
@@ -70,7 +68,7 @@ class ImageLoaderMixin:
             self._update_processing_panel_labels()
 
     def _get_cached_pixmap(self, file_path):
-        """获取缓存的pixmap，缓存最近10张"""
+        # 获取缓存的pixmap，缓存最近10张。
         if not hasattr(self, '_pixmap_cache'):
             self._pixmap_cache = {}
             self._pixmap_cache_order = []
@@ -87,23 +85,19 @@ class ImageLoaderMixin:
         return pixmap
 
     def _relative_path_base(self):
-        """相对路径基准：已加载背景图文件夹的父目录。
-
-        没有基准（未加载文件夹）时返回空串，调用方回退为绝对路径。
-        """
+        # 相对路径基准：已加载背景图文件夹的父目录。
         folder = getattr(self, '_memory_background_path', '') or ''
         if not folder:
             return ''
         return os.path.dirname(folder)
 
     def _display_path_for(self, path):
-        """按「相对路径显示」开关决定列表项显示的路径文本。"""
         if not getattr(self, '_relative_path_display', False):
             return PathUtils.to_display_path(path)
         return PathUtils.to_relative_display_path(path, self._relative_path_base())
 
     def upload_background(self):
-        """上传背景图片"""
+        # 上传背景图片。
         files, _ = QFileDialog.getOpenFileNames(
             self, tr("选择背景图片"), "", "Images (*.png *.jpg *.jpeg *.bmp *.gif)"
         )
@@ -131,9 +125,6 @@ class ImageLoaderMixin:
 
                     self.canvas_items_dict[new_index] = []
                     # 不要在这里预置 `detection_boxes_dict[new_index] = []`：
-                    # 缓存判据是「下标在不在字典里」（空列表也是有效缓存），预置
-                    # 一个空列表就等于告诉后面那行「这张已经加载过了、结果就是
-                    # 空的」，于是磁盘上的框永远不会被读进来。
                     # 缓存由 `_load_detection_boxes_for_index()` 自己填。
 
                     if self.current_background is None:
@@ -154,17 +145,14 @@ class ImageLoaderMixin:
         self.update_file_count()
 
     def load_folder_images(self):
-        """从文件夹加载背景图"""
+        # 从文件夹加载背景图。
         folder_path = QFileDialog.getExistingDirectory(self, tr("选择图片文件夹"), "")
         if not folder_path:
             return
         self.load_background_folder(folder_path)
 
     def load_background_folder(self, folder_path, load_first=True, restore_index=None):
-        """从指定文件夹加载背景图，供文件夹按钮和记忆记录复用。
-
-        restore_index: 数据集完整加载后要切换到的索引（记忆记录恢复用）。
-        """
+        # 从指定文件夹加载背景图，供文件夹按钮和记忆记录复用。
         if hasattr(self, '_save_memory_record_on_close'):
             self._save_memory_record_on_close()
         close_lint = getattr(self, '_close_lint_dialog', None)
@@ -208,8 +196,6 @@ class ImageLoaderMixin:
         decorate_background_list_item(item, first_path, 0, light=True)
         self.background_list.addItem(item)
         self.canvas_items_dict[0] = []
-        # 同理不预置 `detection_boxes_dict[0] = []`：那会把「还没加载」伪装成
-        # 「已加载且为空」，下面 `_load_detection_boxes_for_index()` 就读不到盘了。
 
         if load_first:
             self.current_background_index = 0
@@ -238,12 +224,7 @@ class ImageLoaderMixin:
             self._finalize_dataset_load()
 
     def _clear_background_dataset(self):
-        """清空背景图列表、画布与按索引缓存的标注（数据集不可用时用）。
-
-        文件夹被删掉后必须走到这里：列表行留着会指向不存在的文件，画布还停在
-        最后一张图上，用户点任何一行都会失败。与「选择文件夹」的导入前清场保持
-        同一套字段，避免两处遗漏不同步。
-        """
+        # 清空背景图列表、画布与按索引缓存的标注（数据集不可用时用）。
         if hasattr(self, 'background_images'):
             self.background_images.clear()
         self.detection_boxes_dict = {}
@@ -255,7 +236,7 @@ class ImageLoaderMixin:
         bg_list = getattr(self, 'background_list', None)
         if bg_list is not None:
             bg_list.clear()
-        # 相对路径显示的基准就是这个文件夹，没了就别再留着
+        # 相对路径显示的基准就是这个文件夹，文件夹不存在时不再保留
         self._memory_background_path = ""
         canvas = getattr(self, 'canvas', None)
         if canvas is not None:
@@ -269,15 +250,7 @@ class ImageLoaderMixin:
             bg_list.viewport().update()
 
     def refresh_background_list(self):
-        """重扫当前背景文件夹，就地增删列表项。返回 (changed, added, removed)。
-
-        与「选择文件夹」重新导入的区别：不弹对话框、不清空内存中未保存的检测框/
-        画布项（按路径迁移到新索引）、不重读首图，只重建列表行（light 装饰仅做
-        一次 exists 检查，不解析 JSON），因此快得多且不丢未保存的标注。
-        类别集合与状态图标交给后台扫描补齐，不阻塞界面。
-        异常情况（无文件夹/读不了/无变化）不弹模态框，只把提示写进
-        _refresh_notice 交给状态栏显示——刷新是高频轻操作，模态框太重。
-        """
+        # 重扫当前背景文件夹，就地增删列表项。返回 (changed, added, removed)。
         self._refresh_notice = ""
         folder = getattr(self, '_memory_background_path', '') or ''
         if not folder:
@@ -286,8 +259,6 @@ class ImageLoaderMixin:
         if not os.path.isdir(folder):
             # 文件夹在运行期间被删掉（或整个盘符拔了）：列表里那些行都指向不存在
             # 的文件，留着只会让人点开报错。此时清空画布与列表，让界面如实
-            # 反映「现在没有数据集」，而不是假装还能刷新。
-            # 区分「从来没加载过」（folder 为空，上面那条）与「加载过但现在没了」：
             # 后者要清，前者没东西可清，提示也更有意义。
             self._clear_background_dataset()
             self._refresh_notice = tr("refresh_folder_missing")
@@ -369,7 +340,7 @@ class ImageLoaderMixin:
         return True, len(added), len(removed)
 
     def _finalize_dataset_load(self):
-        """数据集加载完成：应用记下的背景图位置。"""
+        # 数据集加载完成：应用记下的背景图位置。
         pending = getattr(self, '_pending_memory_index', None)
         if pending is None:
             return
@@ -395,12 +366,7 @@ class ImageLoaderMixin:
         self.update_file_count()
 
     def _load_next_background_batch(self):
-        """往列表里填下一批背景图。
-
-        填充不再解析 JSON，开销很小，所以不再按固定条数分批，改成每轮
-        用一小段时间尽量多填。几轮就能铺满几万行，界面全程可响应，
-        不必像以前那样每 50 条睡 30 毫秒。
-        """
+        # 每轮用 `TIME_BUDGET` 秒尽量多填，保证大列表加载时界面保持响应。
         TIME_BUDGET = 0.012  # seconds of work per tick
         deadline = time.perf_counter() + TIME_BUDGET
         bg_list = self.background_list
@@ -420,8 +386,6 @@ class ImageLoaderMixin:
                 bg_list.addItem(item)
                 self.canvas_items_dict[idx] = []
                 # 不要在这里预置 `detection_boxes_dict[idx] = []`：缓存判据是
-                # 「下标在不在字典里」（空列表也是有效缓存），预置空列表等于告诉
-                # `_load_detection_boxes_for_index()`「这张已加载过、结果就是空的」，
                 # 磁盘上的框永远读不进来（大文件夹走这条流式加载路径，症状是
                 # 标签丢失、状态圆点由绿变橙再变空心）。
                 # 缓存由 `_load_detection_boxes_for_index()` 自己填。
@@ -445,7 +409,7 @@ class ImageLoaderMixin:
         QApplication.processEvents()
 
     def upload_small_images(self):
-        """上传贴图"""
+        # 上传贴图。
         files, _ = QFileDialog.getOpenFileNames(
             self, tr("选择贴图片"), "", "Images (*.png *.jpg *.jpeg *.bmp *.gif)"
         )
@@ -467,14 +431,14 @@ class ImageLoaderMixin:
         self._refresh_small_list_view()
 
     def load_small_folder_images(self):
-        """从文件夹加载贴图"""
+        # 从文件夹加载贴图。
         folder_path = QFileDialog.getExistingDirectory(self, tr("选择贴图文件夹"), "")
         if not folder_path:
             return
         self.load_paste_folder(folder_path)
 
     def load_paste_folder(self, folder_path):
-        """从指定文件夹加载贴图，供文件夹按钮和记忆记录复用。"""
+        # 从指定文件夹加载贴图，供文件夹按钮和记忆记录复用。
         self._memory_paste_path = folder_path
         # 整个文件夹装进来的列表，刷新时按文件夹重扫（外部新增的素材才会出现）
         self._paste_list_from_folder = True
@@ -500,7 +464,7 @@ class ImageLoaderMixin:
         self._refresh_small_list_view()
 
     def _refresh_known_paste_paths(self):
-        """没有文件夹可扫时：只按已知路径重读，剔除失效文件。"""
+        # 没有文件夹可扫时：只按已知路径重读，剔除失效文件。
         kept = []
         dropped = 0
         for path, _pixmap in self.small_images:
@@ -512,7 +476,7 @@ class ImageLoaderMixin:
         return kept, 0, dropped
 
     def _rescan_paste_folder(self, folder):
-        """按文件夹重扫：新出现的文件补进来，删掉的文件移出去。"""
+        # 按文件夹重扫：新出现的文件补进来，删掉的文件移出去。
         known = {path for path, _pixmap in self.small_images}
         on_disk = []
         for name in sorted(os.listdir(folder), key=natural_sort_key):
@@ -532,11 +496,7 @@ class ImageLoaderMixin:
         return kept, added, len(known - present)
 
     def refresh_paste_files(self):
-        """重新扫一遍贴图来源：换新缩略图，剔除失效文件，补上新出现的文件。
-
-        从文件夹加载的列表按文件夹重扫（抠图等外部写入的新文件会出现）；
-        逐张选出来的列表只按已知路径重读，不会把同目录的其它图拉进来。
-        """
+        # 重新扫一遍贴图来源：换新缩略图，剔除失效文件，补上新出现的文件。
         folder = getattr(self, '_memory_paste_path', None)
         if not (getattr(self, '_paste_list_from_folder', False)
                 and folder and os.path.isdir(folder)):
@@ -569,7 +529,7 @@ class ImageLoaderMixin:
         return tr("贴图列表已刷新")
 
     def rename_paste_file(self, index):
-        """重命名列表里的素材文件（磁盘上的真实文件名）。index 是列表下标。"""
+        # 重命名列表里的素材文件（磁盘上的真实文件名）。index 是列表下标。
         if not isinstance(index, int) or not (0 <= index < len(self.small_images)):
             return
 
@@ -609,7 +569,7 @@ class ImageLoaderMixin:
             tr("已重命名") + f": {os.path.basename(target)}")
 
     def delete_paste_file(self, index):
-        """删除列表里的素材：确认后删磁盘文件，并把它移出列表。index 是列表下标。"""
+        # 删除列表里的素材：确认后删磁盘文件，并把它移出列表。index 是列表下标。
         if not isinstance(index, int) or not (0 <= index < len(self.small_images)):
             return
 
@@ -636,7 +596,7 @@ class ImageLoaderMixin:
         self.status_label.setText(f"{tr('已删除素材')}: {name}")
 
     def _update_paste_count_spin(self):
-        """更新贴图个数输入框"""
+        # 更新贴图个数输入框。
         if hasattr(self, 'paste_count_spin'):
             if len(self.small_images) <= 5:
                 self.paste_count_spin.setValue(len(self.small_images))
@@ -645,7 +605,7 @@ class ImageLoaderMixin:
                 self.paste_count_spin.setMaximum(len(self.small_images))
 
     def _refresh_small_list_view(self):
-        """刷新贴图列表视图"""
+        # 刷新贴图列表视图。
         if hasattr(self, 'is_thumbnail_mode'):
             if self.is_thumbnail_mode:
                 self._configure_small_list()
@@ -658,11 +618,7 @@ class ImageLoaderMixin:
             self.small_list.repaint()
 
     def sync_paste_pixmap(self, path, pixmap):
-        """裁剪写回后，把贴图列表里同一文件的缩略图换成新图。
-
-        列表缓存的是加载那一刻的 QPixmap：只重画视图的话缩略图仍是旧图，
-        再从列表拖到画布上也还是裁剪前的像素。返回是否真的换过。
-        """
+        # 裁剪写回后，把贴图列表里同一文件的缩略图换成新图。
         target = os.path.normcase(os.path.abspath(path))
         changed = False
         for index, (known, _old) in enumerate(self.small_images):
@@ -674,7 +630,7 @@ class ImageLoaderMixin:
         return changed
 
     def add_list_item(self, file_name, pixmap):
-        """添加列表项"""
+        # 添加列表项。
         item = QListWidgetItem(file_name)
 
         if self.is_thumbnail_mode:
@@ -686,7 +642,7 @@ class ImageLoaderMixin:
         self.small_list.addItem(item)
 
     def refresh_list_items(self):
-        """刷新列表项"""
+        # 刷新列表项。
         self.small_list.clear()
         for idx, (file_path, pixmap) in enumerate(self.small_images):
             file_name = os.path.basename(file_path)
@@ -701,7 +657,7 @@ class ImageLoaderMixin:
             self.small_list.addItem(item)
 
     def upload_paste_labels(self):
-        """上传贴图标签文件"""
+        # 上传贴图标签文件。
         file_path, _ = QFileDialog.getOpenFileName(
             self, tr("导入贴图标签文件"), "", "Text Files (*.txt)"
         )
@@ -709,7 +665,7 @@ class ImageLoaderMixin:
             self.load_paste_label_file(file_path)
 
     def upload_background_labels(self):
-        """上传背景标签文件（一行一个类别）。"""
+        # 上传背景标签文件（一行一个类别）。
         file_path, _ = QFileDialog.getOpenFileName(
             self, tr("选择背景标签文件"), "", "Text Files (*.txt)"
         )
@@ -717,11 +673,7 @@ class ImageLoaderMixin:
             self.load_background_label_file(file_path)
 
     def load_background_label_file(self, file_path):
-        """从 txt 读背景图类别，与扫描结果取并集（不覆盖已有类别）。
-
-        导入的类别记在 imported_background_labels 里，因为
-        background_dataset_labels 每次扫描都是整体赋值，单独存一份才不会丢。
-        """
+        # 从 txt 读背景图类别，与扫描结果取并集（不覆盖已有类别）。
         if not hasattr(self, 'imported_background_labels'):
             self.imported_background_labels = set()
         try:
@@ -747,7 +699,7 @@ class ImageLoaderMixin:
         self._memory_label_path = file_path
 
     def _sync_background_labels(self):
-        """把导入的类别并进扫描结果，并刷新标签列表。"""
+        # 把导入的类别并进扫描结果，并刷新标签列表。
         if not hasattr(self, 'background_dataset_labels'):
             self.background_dataset_labels = set()
         scanned = set(getattr(self, '_scanned_background_labels', None) or ())
@@ -758,7 +710,7 @@ class ImageLoaderMixin:
             self.update_label_list()
 
     def load_paste_label_file(self, file_path):
-        """从指定标签文件加载贴图标签，供文件按钮和记忆记录复用。"""
+        # 从指定标签文件加载贴图标签，供文件按钮和记忆记录复用。
         self._memory_label_path = file_path
         try:
             labels = []
@@ -780,14 +732,6 @@ class ImageLoaderMixin:
             dialog_helpers.critical(self, "错误", f"{tr('读取标签文件失败：')}{e}")
 
     def _load_detection_boxes_for_index(self, index, file_path):
-        """加载指定索引的检测框（优先从缓存，否则从文件）
-
-        缓存判据是「这个下标在不在字典里」，不能写成 `len(...) > 0`。
-        空列表（0 框）也是有效缓存：覆盖模式刚把这张图清空时，若把空缓存
-        当成「没加载过」而重读磁盘，磁盘上的旧 json 会把刚清掉的框又搬回来，
-        连带 `detection_boxes_dict[index]` 也被旧内容覆盖（症状是推理跑完
-        不更新结果，切到那张图又恢复原样）。
-        """
         from_cache = index in self.detection_boxes_dict
         if from_cache:
             self.detection_boxes = self.detection_boxes_dict[index].copy()
@@ -803,7 +747,7 @@ class ImageLoaderMixin:
             refresh()
 
     def load_detection_boxes(self, file_path):
-        """加载检测框 JSON 文件"""
+        # 加载检测框 JSON 文件。
         from ..shape_io import box_from_labelme_shape
         base_name = os.path.splitext(file_path)[0]
         json_path = f"{base_name}.json"
@@ -827,7 +771,7 @@ class ImageLoaderMixin:
         return detection_boxes
 
     def load_image_by_index(self, index):
-        """加载指定索引的图片"""
+        # 加载指定索引的图片。
         if 0 <= index < len(self.background_images):
             file_path = self.background_images[index]
             pixmap = self._get_cached_pixmap(file_path)
@@ -842,7 +786,7 @@ class ImageLoaderMixin:
                 _write_log(f"警告: 图片加载失败或为空: {file_path}")
 
     def select_background(self, item):
-        """选择背景图"""
+        # 选择背景图。
         if self._busy:
             return
         try:
@@ -912,7 +856,7 @@ class ImageLoaderMixin:
             self._log_error(f"select_background 错误: {e}\n{error_msg}")
 
     def _start_dataset_label_scan(self):
-        """对当前这份图片列表启动一次只扫标签的任务。"""
+        # 对当前这份图片列表启动一次只扫标签的任务。
         image_paths = tuple(self.background_images)
         worker = DatasetLabelScanWorker(
             self._background_label_scan_generation, image_paths, self
@@ -931,7 +875,6 @@ class ImageLoaderMixin:
         worker.start()
 
     def _on_dataset_label_scan_finished(self, worker):
-        """取消后回收已结束的线程，并清掉待处理状态。"""
         self._background_label_scan_workers.discard(worker)
         if worker is not self._background_label_scan_worker:
             return
@@ -947,14 +890,13 @@ class ImageLoaderMixin:
 
     def _apply_dataset_labels(self, generation, image_paths, labels, counts=None,
                               statuses=None, tasks=None):
-        """数据集没变时，只采用最新一次扫描的结果。"""
+        # 数据集没变时，只采用最新一次扫描的结果。
         if (generation != self._background_label_scan_generation
                 or tuple(self.background_images) != tuple(image_paths)):
             return
         self._background_label_scan_in_progress = False
         self._background_label_scan_pending = False
         labels = set(labels or ())
-        # 扫描结果单独存一份；对外暴露的是「扫描 ∪ 手动导入」，手动导入不丢
         self._scanned_background_labels = set(labels)
         imported = set(getattr(self, 'imported_background_labels', None) or ())
         if not hasattr(self, 'background_dataset_labels'):
@@ -994,7 +936,7 @@ class ImageLoaderMixin:
             self._update_processing_panel_labels()
 
     def _apply_statuses_progress(self, generation, image_paths, batch):
-        """扫描结果分批到达时，边到边填进列表。"""
+        # 扫描结果分批到达时，边到边填进列表。
         if (generation != self._background_label_scan_generation
                 or tuple(self.background_images) != tuple(image_paths)):
             return
@@ -1002,7 +944,7 @@ class ImageLoaderMixin:
             self._apply_background_statuses(batch)
 
     def _bg_item_index_map(self):
-        """Cached {image_path: QListWidgetItem} for the current background list."""
+        # Cached {image_path: QListWidgetItem} for the current backg。
         bg_list = getattr(self, 'background_list', None)
         if bg_list is None:
             return {}
@@ -1022,12 +964,11 @@ class ImageLoaderMixin:
         return mapping
 
     def _apply_background_statuses(self, statuses):
-        """把算好的状态填进已经建好的列表行。"""
+        # 把算好的状态填进已经建好的列表行。
         bg_list = getattr(self, 'background_list', None)
         if bg_list is None:
             return
         # 记下解析结果：切视图重建列表项时只能做廉价判定（只看 sidecar 在不在），
-        # 没有这份缓存就会把已标注的图重新显示成「扫描中」的灰圈，直到切图才恢复。
         cache = getattr(self, '_bg_status_by_path', None)
         if cache is None:
             cache = self._bg_status_by_path = {}
@@ -1048,7 +989,7 @@ class ImageLoaderMixin:
             viewport().update()
 
     def _cleanup_background_label_scan_worker(self):
-        """窗口释放线程之前，先请求它限时收尾。"""
+        # 窗口释放线程之前，先请求它限时收尾。
         if hasattr(self, '_background_load_timer') and self._background_load_timer:
             self._background_load_timer.stop()
             self._background_load_timer = None
@@ -1073,7 +1014,7 @@ class ImageLoaderMixin:
         return True
 
     def update_file_count(self):
-        """更新文件计数显示和标题栏"""
+        # 更新文件计数显示和标题栏。
         import os as _os
         total = len(self.background_images)
         if total > 0 and self.current_background is not None:
@@ -1089,7 +1030,7 @@ class ImageLoaderMixin:
             self.setWindowTitle("LabelForge")
 
     def _log_error(self, message):
-        """记录错误信息"""
+        # 记录错误信息。
         try:
             from ...core.exception_hook import _write_log
             _write_log(message)

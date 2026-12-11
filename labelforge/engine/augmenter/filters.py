@@ -1,8 +1,4 @@
-"""滤镜类变换：模糊、锐化、边缘、浮雕、形态学与二值化。
-
-所有操作用 cv2 在 RGB 数组上完成，`boxes` 原样返回——本工具只做图像编辑，
-不改标注。每个类都有一个同名的纯函数 `*_array`，便于直接测像素行为。
-"""
+# 滤镜类变换：模糊、锐化、边缘、浮雕、形态学与二值化。
 from typing import List, Tuple
 
 import cv2
@@ -18,13 +14,13 @@ from .base import (
 
 
 def _odd(value, minimum: int = 1) -> int:
-    """夹成不小于 minimum 的奇数。"""
+    # 夹成不小于 minimum 的奇数。
     v = max(int(minimum), int(value))
     return v if v % 2 == 1 else v + 1
 
 
 def _to_rgb(gray: np.ndarray) -> np.ndarray:
-    """单通道灰度 -> 三通道，保证写出格式一致。"""
+    # 单通道灰度 -> 三通道，保证写出格式一致。
     return cv2.cvtColor(gray, cv2.COLOR_GRAY2RGB)
 
 
@@ -44,7 +40,7 @@ def median_array(arr: np.ndarray, ksize: int) -> np.ndarray:
 
 
 def sharpen_array(arr: np.ndarray, strength: float) -> np.ndarray:
-    """非锐化掩模：原图减去模糊图再按强度叠加。strength=0 时回到原图。"""
+    # 非锐化掩模：原图减去模糊图再按强度叠加。strength=0 时回到原图。
     s = max(0.0, float(strength))
     if s == 0.0:
         return arr.copy()
@@ -64,7 +60,7 @@ def sobel_array(arr: np.ndarray, strength: float) -> np.ndarray:
 
 
 def emboss_array(arr: np.ndarray, strength: float) -> np.ndarray:
-    """浮雕：固定 3×3 核，强度控制结果与原图的混合比例。"""
+    # 浮雕：固定 3×3 核，强度控制结果与原图的混合比例。
     s = max(0.0, float(strength))
     kernel = np.array([[-2, -1, 0], [-1, 1, 1], [0, 1, 2]], np.float32)
     relief = cv2.filter2D(arr, -1, kernel)
@@ -99,7 +95,7 @@ def adaptive_threshold_array(arr: np.ndarray, block_size: int, c: float) -> np.n
 
 
 class _FilterBase(BaseTransform):
-    """滤镜基类：把 QImage 转数组、调子类指定的纯函数、再转回 QImage。"""
+    # 滤镜基类：把 QImage 转数组、调子类指定的纯函数、再转回 QImage。
 
     _array_fn = None
 
@@ -234,7 +230,6 @@ class AdaptiveThreshold(_FilterBase):
         return adaptive_threshold_array(arr, self._block, self._c)
 
 
-# ---------------------------------------------------------------- 形态学
 
 #: 形态学算子：名字 -> OpenCV 常量
 _MORPH_CODES = {
@@ -247,7 +242,7 @@ _MORPH_CODES = {
 
 
 def morph_array(arr: np.ndarray, op: str, ksize: int) -> np.ndarray:
-    """形态学运算：开/闭/梯度/顶帽/黑帽。核为方形的 ksize×ksize。"""
+    # 形态学运算：开/闭/梯度/顶帽/黑帽。核为方形的 ksize×ksize。
     code = _MORPH_CODES.get(str(op), cv2.MORPH_OPEN)
     k = _odd(ksize, minimum=3)
     kernel = np.ones((k, k), np.uint8)
@@ -314,10 +309,9 @@ class BlackHat(_FilterBase):
         return morph_array(arr, "blackhat", self._ksize)
 
 
-# ------------------------------------------------------- 锐化与降噪
 
 def usm_array(arr: np.ndarray, radius: float, amount: float) -> np.ndarray:
-    """USM 锐化：原图 + amount ×（原图 − 高斯模糊）。amount=0 时回到原图。"""
+    # USM 锐化：原图 + amount ×（原图 − 高斯模糊）。amount=0 时回到原图。
     r = max(0.1, float(radius))
     a = max(0.0, float(amount))
     if a == 0.0:
@@ -327,7 +321,7 @@ def usm_array(arr: np.ndarray, radius: float, amount: float) -> np.ndarray:
 
 
 def laplacian_array(arr: np.ndarray, ksize: int) -> np.ndarray:
-    """拉普拉斯锐化：把二阶导叠加回原图，边缘更硬。"""
+    # 拉普拉斯锐化：把二阶导叠加回原图，边缘更硬。
     k = _odd(ksize, minimum=3)
     gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
     edge = cv2.convertScaleAbs(cv2.Laplacian(gray, cv2.CV_16S, ksize=k))
@@ -336,20 +330,20 @@ def laplacian_array(arr: np.ndarray, ksize: int) -> np.ndarray:
 
 def bilateral_array(arr: np.ndarray, d: int, sigma_color: float,
                     sigma_space: float) -> np.ndarray:
-    """双边滤波：保边平滑，皮肤/布料去噪常用。"""
+    # 双边滤波：保边平滑，皮肤/布料去噪常用。
     return cv2.bilateralFilter(arr, max(1, int(d)), float(sigma_color),
                                float(sigma_space))
 
 
 def nlmeans_array(arr: np.ndarray, h: float) -> np.ndarray:
-    """非局部均值降噪：比高斯慢，但细节保留得更好。"""
+    # 非局部均值降噪：比高斯慢，但细节保留得更好。
     strength = max(1.0, float(h))
     return cv2.fastNlMeansDenoisingColored(
         np.ascontiguousarray(arr), None, strength, strength, 7, 21)
 
 
 def motion_blur_array(arr: np.ndarray, length: int, angle: float) -> np.ndarray:
-    """运动模糊：沿给定角度拉一条长度为 length 的核。"""
+    # 运动模糊：沿给定角度拉一条长度为 length 的核。
     size = max(1, int(length))
     kernel = np.zeros((size, size), np.float32)
     kernel[size // 2, :] = 1.0
@@ -363,7 +357,7 @@ def motion_blur_array(arr: np.ndarray, length: int, angle: float) -> np.ndarray:
 
 
 def mosaic_array(arr: np.ndarray, block: int) -> np.ndarray:
-    """马赛克：按 block×block 取块内均值。用于遮住人脸、车牌等区域。"""
+    # 马赛克：按 block×block 取块内均值。用于遮住人脸、车牌等区域。
     b = max(1, int(block))
     h, w = arr.shape[:2]
     if b == 1 or h < b or w < b:

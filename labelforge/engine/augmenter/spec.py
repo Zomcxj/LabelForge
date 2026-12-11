@@ -1,9 +1,4 @@
-"""算子登记表：分组、显示名与参数范围。
-
-参数默认值不在这里重复写一遍，一律从算子类的构造签名取，这样「类默认」与
-「界面默认」只有一处，两边不会各写一个数再慢慢漂开。本模块只补界面需要的
-上下限与可选项。
-"""
+# 算子登记表：分组、显示名与参数范围。
 import inspect
 
 from .base import get_all_transforms
@@ -178,7 +173,7 @@ BASE_SPECS = {
 
 
 class ParamSpec:
-    """一个界面参数：取值范围与默认值。"""
+    # 一个界面参数：取值范围与默认值。
 
     __slots__ = ("name", "kind", "lo", "hi", "choices", "default", "sample")
 
@@ -195,12 +190,7 @@ class ParamSpec:
                                  if kind in ("int", "float") else None)
 
     def as_tuple(self):
-        """界面要的规格元组，按类型给出不同的形状。
-
-        数值参数：(名字, 类型, 下限, 上限, 默认)
-        可选项：  (名字, "choice", 可选项列表, 默认)
-        开关：    (名字, "bool", 默认)
-        """
+        # 界面要的规格元组，按类型给出不同的形状。
         if self.kind == "choice":
             return (self.name, self.kind, list(self.choices), self.default)
         if self.kind == "bool":
@@ -213,7 +203,7 @@ class ParamSpec:
 
 
 class OpSpec:
-    """一个算子：分组、显示名与它的界面参数。"""
+    # 一个算子：分组、显示名与它的界面参数。
 
     __slots__ = ("key", "group", "label", "params", "cls")
 
@@ -236,7 +226,7 @@ class OpSpec:
 
 
 def _signature_default(cls, name):
-    """算子构造签名里该参数的默认值；没有这个参数返回未给出标记。"""
+    # 算子构造签名里该参数的默认值；没有这个参数返回未给出标记。
     if cls is None:
         return _MISSING
     param = inspect.signature(cls.__init__).parameters.get(name)
@@ -317,7 +307,7 @@ def params_of(key):
 
 
 def default_params(key):
-    """一个算子的默认参数（界面打开时的初值）。"""
+    # 一个算子的默认参数（界面打开时的初值）。
     return OP_SPECS[key].defaults()
 
 

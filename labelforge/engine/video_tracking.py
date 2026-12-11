@@ -1,4 +1,4 @@
-"""视频跨帧跟踪：ByteTrack 式两阶段关联 + 卡尔曼滤波。纯计算，不依赖 Qt。"""
+# 视频跨帧跟踪：ByteTrack 式两阶段关联 + 卡尔曼滤波。纯计算，不依赖 Qt。
 
 from dataclasses import dataclass, field
 
@@ -7,7 +7,6 @@ import numpy as np
 from ..core.utils import calculate_iou
 
 # 单条轨迹保留的历史帧数。平滑只回看窗口长度，长视频没必要留全片，
-# 否则一小时 30fps、10 个目标会把几百 MB 的框字典攥在内存里。
 HISTORY_LIMIT = 64
 
 # 同一帧里同类别框 IoU 达到这个值就视为重复检测，只留分数最高的
@@ -16,10 +15,7 @@ DUPLICATE_IOU = 0.9
 
 @dataclass
 class Detection:
-    """一帧里的一个检测框，关联使用的最小数据结构。
-
-    `raw` 保留检测器给出的其余字段（`class_id` 等），回写结果时不丢信息。
-    """
+    # 一帧里的一个检测框，关联使用的最小数据结构。
 
     x: float
     y: float
@@ -31,7 +27,7 @@ class Detection:
 
     @classmethod
     def from_box(cls, box):
-        """内部框字典 -> Detection；没给分数视为满分。"""
+        # 内部框字典 -> Detection；没给分数视为满分。
         score = box.get("score")
         return cls(
             x=float(box["x"]), y=float(box["y"]),
@@ -43,7 +39,7 @@ class Detection:
         )
 
     def to_box(self, track_id=None):
-        """回到内部框字典；带上 track_id 与检测器的原始字段。"""
+        # 回到内部框字典；带上 track_id 与检测器的原始字段。
         box = dict(self.raw)
         box.update(x=self.x, y=self.y, width=self.width,
                    height=self.height, score=self.score, label=self.label)
@@ -60,16 +56,12 @@ class Detection:
         return self.width / max(1e-6, self.height)
 
     def as_tuple(self):
-        """(x1, y1, x2, y2)，供 IoU 计算。"""
+        # (x1, y1, x2, y2)，供 IoU 计算。
         return (self.x, self.y, self.x + self.width, self.y + self.height)
 
 
 class KalmanBoxFilter:
-    """匀速模型的卡尔曼滤波。
-
-    状态为 `[中心x, 中心y, 宽高比, 高, 对应速度]`，观测为前四项。
-    只用于预测轨迹在下一帧的位置，输出框仍取检测框本身。
-    """
+    # 匀速模型的卡尔曼滤波。
 
     POSITION_WEIGHT = 1.0 / 20.0
     VELOCITY_WEIGHT = 1.0 / 160.0
@@ -99,7 +91,7 @@ class KalmanBoxFilter:
         return motion
 
     def predict(self):
-        """推进一帧，返回预测框。"""
+        # 推进一帧，返回预测框。
         height = max(1.0, self.mean[3])
         process = np.diag(np.square([
             self.POSITION_WEIGHT * height,
@@ -117,7 +109,7 @@ class KalmanBoxFilter:
         return self.box()
 
     def update(self, detection):
-        """用观测修正状态。"""
+        # 用观测修正状态。
         height = max(1.0, self.mean[3])
         measurement = np.array([
             detection.center[0], detection.center[1], detection.aspect,
@@ -136,7 +128,7 @@ class KalmanBoxFilter:
         self.covariance = (np.eye(8) - gain @ project) @ self.covariance
 
     def box(self):
-        """当前状态对应的框 (x, y, w, h)。"""
+        # 当前状态对应的框 (x, y, w, h)。
         cx, cy, aspect, height = self.mean[:4]
         height = max(1.0, float(height))
         width = max(1.0, float(aspect) * height)
@@ -145,7 +137,7 @@ class KalmanBoxFilter:
 
 
 class Track:
-    """一条轨迹：自己的检测结构 + 卡尔曼滤波状态。"""
+    # 一条轨迹：自己的检测结构 + 卡尔曼滤波状态。
 
     __slots__ = ("id", "label", "box", "hits", "misses", "history", "filter")
 
@@ -159,7 +151,7 @@ class Track:
         self.filter = KalmanBoxFilter(detection)
 
     def predict(self):
-        """推进滤波，返回下一帧的预测框；只用于匹配。"""
+        # 推进滤波，返回下一帧的预测框；只用于匹配。
         return self.filter.predict()
 
     def update(self, detection, frame_index):
@@ -177,21 +169,13 @@ class Track:
 
 
 def _box_tuple(box):
-    """框字典 → `calculate_iou` 需要的 (x1, y1, x2, y2) 元组。"""
+    # 框字典 → `calculate_iou` 需要的 (x1, y1, x2, y2) 元组。
     return (box["x"], box["y"],
             box["x"] + box["width"], box["y"] + box["height"])
 
 
 class Tracker:
-    """ByteTrack 式两阶段关联 + 卡尔曼预测。
-
-    - 每帧先用卡尔曼滤波把活动轨迹外推到当前位置（只影响匹配）
-    - 高分框先与轨迹匹配（IoU 阈值 `iou_threshold`）
-    - 剩下的轨迹再用低分框匹配（阈值更严 `iou_threshold_low`），
-      把被置信度滤掉但位置对得上的目标接回原轨迹
-    - 只匹配同类别；id 全片递增不复用；连续 `max_misses` 帧未命中则结束
-    - 低分框接不上轨迹就丢弃，不进入结果
-    """
+    # ByteTrack 式两阶段关联 + 卡尔曼预测。
 
     def __init__(self, iou_threshold=0.3, max_misses=3,
                  det_high=0.5, det_low=0.3, iou_threshold_low=0.5):
@@ -207,7 +191,7 @@ class Tracker:
         return [t for t in self.tracks if t.misses < self.max_misses]
 
     def _split(self, detections):
-        """按置信度把检测分成高分与低分两组，返回两组的下标。"""
+        # 按置信度把检测分成高分与低分两组，返回两组的下标。
         high, low = [], []
         for index, detection in enumerate(detections):
             if detection.score >= self.det_high:
@@ -218,7 +202,7 @@ class Tracker:
 
     @staticmethod
     def _associate(tracks, predicted, detections, indices, threshold):
-        """一对一贪心匹配，返回 [(track, detection_index)]。"""
+        # 一对一贪心匹配，返回 [(track, detection_index)]。
         candidates = []
         for track in tracks:
             box = predicted.get(track.id)
@@ -244,10 +228,7 @@ class Tracker:
         return pairs
 
     def update(self, boxes, frame_index):
-        """推进一帧，返回带 `track_id` 的框列表（保持输入顺序）。
-
-        低分且没能接上轨迹的框不进入返回值，避免它们被画进成片。
-        """
+        # 推进一帧，返回带 `track_id` 的框列表（保持输入顺序）。
         detections = [Detection.from_box(box) for box in (boxes or [])]
         high, low = self._split(detections)
         result = [None] * len(detections)
@@ -287,11 +268,7 @@ class Tracker:
 
 
 def _drop_near_duplicates(boxes):
-    """同一帧里几乎重合的同类别框只留分数最高的一个。
-
-    检测器偶尔会把同一目标检两遍（框几乎重合），进入跟踪前先去掉，
-    免得两条轨迹抢同一个目标。
-    """
+    # 同一帧里几乎重合的同类别框只留分数最高的一个。
     ordered = sorted(boxes,
                      key=lambda b: float(b.get("score") or 0.0), reverse=True)
     kept = []
@@ -317,11 +294,7 @@ def _median(values):
 
 
 def smooth_history(history, method="median", window=5, alpha=0.6):
-    """对一条轨迹的历史框做因果平滑（只用当前及过去的帧）。
-
-    因果平滑是为了保持单遍解码：若用对称窗口就必须先读完整个视频，
-    再解一次码才能绘制。
-    """
+    # 对一条轨迹的历史框做因果平滑（只用当前及过去的帧）。
     if not history:
         raise ValueError("history 不能为空")
     if len(history) == 1:
@@ -347,7 +320,7 @@ def smooth_history(history, method="median", window=5, alpha=0.6):
 
 
 def drop_short_tracks(tracks, min_hits=2):
-    """返回 (保留的轨迹 id 集合, 被丢弃的轨迹数)。"""
+    # 返回 (保留的轨迹 id 集合, 被丢弃的轨迹数)。
     kept, dropped = set(), 0
     for track in tracks:
         if track.hits >= int(min_hits):
@@ -358,18 +331,11 @@ def drop_short_tracks(tracks, min_hits=2):
 
 
 class TrackingSession:
-    """把跟踪、平滑与逐帧缓冲合成一个对象，供 render_video 顺序调用。
-
-    `step()` 逐帧喂入检测框，返回已平滑、已带 track_id 的框；
-    帧数据被缓存，收尾时用 `finalize()` / `finalize_frames()` 做短轨迹过滤。
-    缓存只是框字典，内存占用远小于帧图像。
-    """
+    # 把跟踪、平滑与逐帧缓冲合成一个对象，供 render_video 顺序调用。
 
     def __init__(self, iou_threshold=0.3, max_misses=3,
                  smooth_method="median", smooth_window=5, smooth_alpha=0.6,
                  det_high=0.5, det_low=0.3):
-        # 用户把 conf 调到 0.1 以下时，低分阈值不能高于它，否则推理取框
-        # 阈值反而比用户的设置更严
         det_low = min(float(det_low), float(det_high))
         self.tracker = Tracker(iou_threshold=iou_threshold,
                               max_misses=max_misses,
@@ -381,13 +347,12 @@ class TrackingSession:
         self.det_high = float(det_high)
         self.det_low = float(det_low)
         self._frames = []
-        # 本片里靠低分框续回轨迹的次数，结果区会显示，便于判断阈值是否合适
         self.rescued = 0
         # id → Track 缓存：每帧每框只做一次字典取值
         self._tracks_by_id = {}
 
     def _track(self, track_id):
-        """按 id 取轨迹；新出现的 id 只回填一次缓存。"""
+        # 按 id 取轨迹；新出现的 id 只回填一次缓存。
         track = self._tracks_by_id.get(track_id)
         if track is not None:
             return track
@@ -425,11 +390,11 @@ class TrackingSession:
         return out
 
     def finalize(self, min_hits=2):
-        """返回 (保留的轨迹 id 集合, 丢弃的轨迹数)。"""
+        # 返回 (保留的轨迹 id 集合, 丢弃的轨迹数)。
         return drop_short_tracks(self.tracker.tracks, min_hits=min_hits)
 
     def finalize_frames(self, min_hits=2):
-        """按短轨迹过滤后返回 [(帧号, 框列表)]，供落盘使用。"""
+        # 按短轨迹过滤后返回 [(帧号, 框列表)]，供落盘使用。
         kept_ids, _ = self.finalize(min_hits=min_hits)
         result = []
         for frame_index, rows in self._frames:

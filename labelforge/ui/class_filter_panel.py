@@ -1,9 +1,4 @@
-"""类别筛选面板：勾选要保留的类别，供批量推理过滤使用。
-
-默认全选 = 全部保留；没勾选的会被过滤掉。「全不选」表示什么都不要。
-面板始终回传一个具体集合，是否真的过滤由调用方结合类别总数判断——
-全部勾选等于没有限制，不必走过滤逻辑。
-"""
+# 类别筛选面板：勾选要保留的类别，供批量推理过滤使用。
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QPushButton,
@@ -16,7 +11,7 @@ from .theme import ThemeManager
 
 
 class ClassFilterPanel(QDialog):
-    """类别勾选面板；确定后 selection_changed 带上选中的类别名。"""
+    # 类别勾选面板；确定后 selection_changed 带上选中的类别名。
 
     selection_changed = Signal(object)
 
@@ -85,12 +80,12 @@ class ClassFilterPanel(QDialog):
         sync_titlebar(self)
 
     def refresh_theme(self):
-        """主窗口切换主题后重新上色，并同步系统标题栏。"""
+        # 主窗口切换主题后重新上色，并同步系统标题栏。
         self._apply_style()
         sync_titlebar(self)
 
     def set_class_names(self, names):
-        """重建勾选框列表，尽量保留当前选择；首次加载默认全选（= 不过滤）。"""
+        # 重建勾选框列表，尽量保留当前选择；首次加载默认全选（= 不过滤）。
         keep = {b.text() for b in self._boxes if b.isChecked()}
         first_fill = not self._boxes
         for box in self._boxes:
@@ -112,7 +107,7 @@ class ClassFilterPanel(QDialog):
             box.setChecked(box.text() in wanted)
 
     def retranslate(self):
-        """切语言后刷新面板文字（勾选项是类别名，不翻译）。"""
+        # 切语言后刷新面板文字（勾选项是类别名，不翻译）。
         self.setWindowTitle(tr("类别筛选"))
         self.hint_label.setText(tr("保留勾选的类别；没勾选的会被过滤掉"))
         self.all_btn.setText(tr("全选"))

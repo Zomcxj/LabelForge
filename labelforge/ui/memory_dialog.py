@@ -1,4 +1,4 @@
-"""记忆记录弹窗。"""
+# 记忆记录弹窗。
 import os
 
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QListWidget, QPushButton, QLabel
@@ -12,7 +12,7 @@ from .theme import ThemeManager
 
 
 class MemoryRecordsDialog(QDialog):
-    """管理并加载最近的素材路径组合。"""
+    # 管理并加载最近的素材路径组合。
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -72,7 +72,7 @@ class MemoryRecordsDialog(QDialog):
             )
 
     def _format_memory_path(self, path, validator):
-        """格式化记忆路径，并在无效路径右侧标记状态。"""
+        # 格式化记忆路径，并在无效路径右侧标记状态。
         path = path or ''
         if not path:
             return i18n.t("空")

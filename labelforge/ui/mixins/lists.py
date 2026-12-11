@@ -1,4 +1,4 @@
-"""列表区域的界面构建混入类。"""
+# 列表区域的界面构建混入类。
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QListWidget,
     QListWidgetItem, QMenu, QSpinBox,
@@ -12,10 +12,10 @@ from ...widgets.drag_out_list import DragOutListWidget
 
 
 class ListsMixin:
-    """列表区域的控件与行为。"""
+    # 列表区域的控件与行为。
 
     def _create_background_list_section(self, layout):
-        """创建背景图列表区域"""
+        # 创建背景图列表区域。
         group, group_layout, header = self._make_side_collapsible("背景图列表")
         self.bg_list_group = group
         self.bg_list_header = header
@@ -103,7 +103,7 @@ class ListsMixin:
         layout.addWidget(group, 1)
 
     def _create_label_list_section(self, layout):
-        """创建标签列表区域"""
+        # 创建标签列表区域。
         group, group_layout, header = self._make_side_collapsible("标签管理")
         self.label_group = group
         self.label_group_header = header
@@ -117,7 +117,7 @@ class ListsMixin:
         original_label_header.setSpacing(2)
         original_label_header.addWidget(self.bg_label_header_lbl, 0, Qt.AlignVCenter)
         # 三个按钮统一 22×20 并垂直居中：不显式居中时它们按布局默认顶对齐，
-        # 与左边 12px 的文字基线差 3~4px，整排看着是歪的。
+        # 与左侧 12px 的文字基线相差 3~4px，整排呈现为歪斜。
         self.bg_label_mode_btn = QPushButton("")
         self.bg_label_mode_btn.setObjectName("navBtn")
         self.bg_label_mode_btn.setFixedSize(22, 20)
@@ -183,7 +183,7 @@ class ListsMixin:
         layout.addWidget(group, 1)
 
     def _attach_task_badge_delegate(self, list_widget):
-        """给标签列表挂上任务徽标绘制器（Qt 缺失时静默跳过）。"""
+        # 给标签列表挂上任务徽标绘制器（Qt 缺失时静默跳过）。
         try:
             from ...widgets.task_badge import TaskBadgeDelegate
             list_widget.setItemDelegate(TaskBadgeDelegate(list_widget))
@@ -191,7 +191,7 @@ class ListsMixin:
             pass
 
     def _create_small_list_section(self, layout):
-        """创建贴图列表区域"""
+        # 创建贴图列表区域。
         group, group_layout, header = self._make_side_collapsible("贴图列表")
         self.paste_group = group
         self.paste_group_header = header
@@ -236,7 +236,6 @@ class ListsMixin:
         self.small_list.setObjectName("smallList")
         self.small_list.setMinimumHeight(0)
         self.small_list.itemClicked.connect(self.add_small_to_canvas)
-        # 右键只用来重命名素材，点击仍然是「放到画布」
         self.small_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.small_list.customContextMenuRequested.connect(
             self._show_paste_list_menu)
@@ -248,14 +247,12 @@ class ListsMixin:
         layout.addWidget(group, 1)
 
     def _show_paste_list_menu(self, pos):
-        """贴图列表右键菜单：重命名或删除磁盘上的素材文件。"""
+        # 贴图列表右键菜单：重命名或删除磁盘上的素材文件。
         if getattr(self, '_is_delete_view', False):
             return
         item = self.small_list.itemAt(pos)
         if item is None:
             return
-        # 只记下标：菜单开着时列表可能被刷新（`clear()` 会删掉 QListWidgetItem），
-        # 把 item 留到菜单关闭之后再读就是「C++ object already deleted」。
         index = item.data(Qt.UserRole)
         menu = QMenu(self)
         rename_action = menu.addAction(tr("重命名素材…"))
@@ -267,7 +264,7 @@ class ListsMixin:
             self.delete_paste_file(index)
 
     def _create_paste_params(self, layout):
-        """贴图参数：贴图个数与短边尺寸范围。"""
+        # 贴图参数：贴图个数与短边尺寸范围。
         root = QVBoxLayout()
         root.setContentsMargins(0, 5, 0, 5)
         root.setSpacing(4)
@@ -316,7 +313,7 @@ class ListsMixin:
         layout.addLayout(root)
 
     def _configure_small_list(self):
-        """配置贴图列表"""
+        # 配置贴图列表。
         if self.is_thumbnail_mode:
             self.small_list.setViewMode(QListWidget.IconMode)
             self.small_list.setIconSize(QSize(
@@ -349,7 +346,7 @@ class ListsMixin:
         self._loading_spinner.hide()
 
     def _create_bottom_buttons(self, layout):
-        """创建底部按钮"""
+        # 创建底部按钮。
         button_layout = QHBoxLayout()
         button_layout.setContentsMargins(0, 4, 0, 0)
 
@@ -377,7 +374,7 @@ class ListsMixin:
         layout.addLayout(button_layout)
 
     def toggle_view_mode(self):
-        """切换视图模式"""
+        # 切换视图模式。
         self.is_thumbnail_mode = not self.is_thumbnail_mode
 
         if self.is_thumbnail_mode:
@@ -397,7 +394,7 @@ class ListsMixin:
         QTimer.singleShot(2000, lambda: self.status_label.setText(""))
 
     def _set_list_mode(self):
-        """设置列表模式"""
+        # 设置列表模式。
         self.small_list.setViewMode(QListWidget.ListMode)
         self.small_list.setIconSize(QSize())
         self.small_list.setGridSize(QSize())

@@ -1,4 +1,4 @@
-"""LabelMe 形状与内部框结构的互转。"""
+# LabelMe 形状与内部框结构的互转。
 import math
 
 
@@ -46,10 +46,8 @@ def box_from_labelme_shape(shape):
     if "visible" in shape:
         box["visible"] = shape["visible"]
     # 置信度存顶层 "score" 字段。手工框没有这个键，只有推理结果带；
-    # 缺失即 None，界面据此决定要不要显示数字。
     if isinstance(shape.get("score"), (int, float)) and not isinstance(shape["score"], bool):
         box["score"] = float(shape["score"])
-    # 自定义 flag（如质检豁免 tiny_keep）要跟着 box 走，否则载入即丢、
     # labelme_shape_from_box 再存回去时也就无从恢复。空 flags 不塞键，
     # 让绝大多数无 flag 的 JSON 载入结果与历史行为完全一致。
     if flags:
@@ -77,7 +75,6 @@ def labelme_shape_from_box(box):
         "flags": flags,
     }
     # 置信度写顶层 score，没有就写 null 占位，让 JSON 里这个字段始终存在，
-    # 外部工具读取时不用判键是否存在。
     score = box.get("score")
     if isinstance(score, bool) or not isinstance(score, (int, float)):
         score = None
@@ -98,14 +95,14 @@ def format_label_display(label, group_id=None):
 
 
 def format_score_display(score):
-    """置信度显示文本；没有分数返回空串。"""
+    # 置信度显示文本；没有分数返回空串。
     if isinstance(score, bool) or not isinstance(score, (int, float)):
         return ""
     return f"{float(score):.2f}"
 
 
 def rotation_angle_degrees(points):
-    """OBB 旋转角（度），基于 p0->p1 边相对水平线，归一化到 [0, 360)。"""
+    # OBB 旋转角（度），基于 p0->p1 边相对水平线，归一化到 [0, 360)。
     if not points or len(points) < 2:
         return 0.0
     dx = points[1][0] - points[0][0]
@@ -117,11 +114,7 @@ def rotation_angle_degrees(points):
 
 
 def box_display_label(box, show_score=False, with_angle=True):
-    """标签显示文本：类别[分组] 角度，选带置信度。
-
-    置信度跟着类别名一起显示，由调用方按「显示置信度」开关传入 show_score。
-    `with_angle=False` 用于画布：角度已经画在矩形中心，左上角只留类别与置信度。
-    """
+    # 标签显示文本：类别[分组] 角度，选带置信度。
     label = box.get("label", "") if isinstance(box, dict) else ""
     text = format_label_display(label, box.get("group_id") if isinstance(box, dict) else None)
     if (with_angle and isinstance(box, dict)
@@ -138,7 +131,6 @@ def box_display_label(box, show_score=False, with_angle=True):
 
 
 def point_warning(point_box, all_boxes):
-    """关键点校验：优先无同组框 → '无同组框'，否则不在框内 → '不在框内'，正常为 None。"""
     gid = point_box.get("group_id")
     if gid is None:
         return "无同组框"
@@ -156,7 +148,6 @@ def point_warning(point_box, all_boxes):
         else:
             px, py = float(point_box.get("x", 0)), float(point_box.get("y", 0))
     except (TypeError, ValueError, IndexError, KeyError):
-        # 坏数据（非数值坐标）：不能中断 lint/列表渲染，按"不在框内"处理
         return "不在框内"
     for box in candidates:
         if point_in_box(px, py, box):
@@ -165,10 +156,6 @@ def point_warning(point_box, all_boxes):
 
 
 def point_in_box(x, y, box):
-    """(x, y) 是否落在框内。矩形用 bbox，多边形/旋转框有 points 时用多边形判定。
-
-    坏数据（非数值坐标）返回 False，不能中断整库扫描/列表渲染。
-    """
     if not isinstance(box, dict):
         return False
     try:
@@ -190,7 +177,6 @@ def point_in_box(x, y, box):
 
 
 def point_in_polygon(x, y, points):
-    """射线法判定点 (x, y) 是否落在多边形内部。"""
     if len(points) < 3:
         return False
     inside = False
@@ -204,7 +190,7 @@ def point_in_polygon(x, y, points):
 
 
 def point_line_distance(point, line):
-    """点 (x, y) 到线段 [(x1,y1),(x2,y2)] 的距离。"""
+    # 点 (x, y) 到线段 [(x1,y1),(x2,y2)] 的距离。
     (x1, y1), (x2, y2) = line
     px, py = point
     dx, dy = x2 - x1, y2 - y1
@@ -218,10 +204,7 @@ def point_line_distance(point, line):
 
 
 def nearest_polygon_edge(point, points, epsilon):
-    """离得最近且在容差内的边的插入下标，没有则返回 None。
-
-    下标 i 表示插在 points[i-1] 与 points[i] 之间。
-    """
+    # 离得最近且在容差内的边的插入下标，没有则返回 None。
     best_i = None
     min_dist = float("inf")
     for i in range(len(points)):
@@ -234,7 +217,7 @@ def nearest_polygon_edge(point, points, epsilon):
 
 
 def yolo_pose_line(class_id, bbox, keypoints, image_width, image_height):
-    """`cls cx cy w h x1 y1 v1 ...`; visibility fixed 2 (visible)."""
+    # `cls cx cy w h x1 y1 v1 ...`; visibility fixed 2 (visible)。
     if not image_width or not image_height:
         return None
     x, y, w, h = bbox
@@ -262,7 +245,7 @@ def yolo_seg_line(box, class_id, image_width, image_height):
 
 
 def rect_to_rotation_points(x, y, width, height):
-    """轴对齐矩形转成四个逆时针角点，顺序与 LabelMe 旋转框一致。"""
+    # 轴对齐矩形转成四个逆时针角点，顺序与 LabelMe 旋转框一致。
     return [
         [x, y],
         [x + width, y],
@@ -272,17 +255,6 @@ def rect_to_rotation_points(x, y, width, height):
 
 
 def start_at_top_left(points):
-    """把顶点序列循环移位，让「最靠左上」的那个点当起点。
-
-    画布把类别名画在 `points[0]`，所以起点不同就会让同一个形状的标签跑到
-    另一个角上：手绘总是从落笔处（视觉左上）开始，推理结果却是模型给的顺序。
-
-    取最靠上的那个角；同一行（y 差在 1e-6 内）时取最靠左的。容差是必需的：
-    旋转后的两个上角 y 只差 1e-16 量级，直接比浮点会随机挑中右边那个，
-    同一个框每次旋转后标签就左右跳。
-
-    只移位、不排序：排序会打乱相邻关系，多边形会自交。
-    """
     pts = [[float(p[0]), float(p[1])] for p in points or []]
     if len(pts) < 2:
         return pts
@@ -294,18 +266,6 @@ def start_at_top_left(points):
 
 
 def order_rotation_points(points):
-    """把 4 个角点整理成「左上起点 + 顺时针」，与手绘旋转框同口径。
-
-    画布把类别名画在 `points[0]`、把旋转手柄画在矩形中心，而旋转拖拽按
-    p0→p1 的边算角度增量，所以：
-
-    - 起点必须是视觉最靠左上的那个角，否则标签跑在另一头；
-    - 绕向必须是顺时针（屏幕坐标），与手绘旋转框一致，否则同一个框
-      手绘和推理拖起来方向相反。
-
-    手绘旋转框是 `[[x, y], [x+w, y], [x+w, y+h], [x, y+h]]`，正好是左上起点 +
-    顺时针，本函数以它为准。绕向反了先反转，再循环移位到起点，形状不变。
-    """
     pts = [[float(p[0]), float(p[1])] for p in points or []]
     if len(pts) != 4:
         return pts
@@ -318,7 +278,7 @@ def order_rotation_points(points):
 
 
 def rotation_center(points):
-    """四点旋转框的中心，取对角线中点。"""
+    # 四点旋转框的中心，取对角线中点。
     if not points or len(points) < 4:
         return None
     cx = (points[0][0] + points[2][0]) / 2
@@ -327,7 +287,7 @@ def rotation_center(points):
 
 
 def rotate_points(points, center, angle):
-    """把点绕中心旋转 angle 弧度，返回新的点列表。"""
+    # 把点绕中心旋转 angle 弧度，返回新的点列表。
     cx, cy = center
     cos_a = math.cos(angle)
     sin_a = math.sin(angle)
@@ -346,10 +306,7 @@ def rotation_points_bbox(points):
 
 
 def move_rotation_vertex(points, index, new_pos):
-    """拖动旋转框的一个角，同时保持矩形与原来的朝向。
-
-    对角固定不动，相邻两个角沿原来的边方向滑动，四个角始终是直角。
-    """
+    # 拖动旋转框的一个角，同时保持矩形与原来的朝向。
     if len(points) != 4:
         return points
     i = index % 4
@@ -376,7 +333,7 @@ def move_rotation_vertex(points, index, new_pos):
 
 
 def yolo_obb_line(box, class_id, image_width, image_height):
-    """`cls x0 y0 x1 y1 x2 y2 x3 y3` normalized; None if not a valid 4-point OBB."""
+    # `cls x0 y0 x1 y1 x2 y2 x3 y3` normalized; None if not a va。
     points = box.get("points") or []
     if len(points) != 4 or not image_width or not image_height:
         return None

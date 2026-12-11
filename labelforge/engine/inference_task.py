@@ -1,8 +1,4 @@
-"""推理任务的配置校验、模型装配与批量执行。
-
-本模块不导入 Qt：图像读取与 letterbox 由调用方注入（loader / resize_fn），
-这样批量逻辑可以用假模型和假图像直接测。
-"""
+# 推理任务的配置校验、模型装配与批量执行。
 import os
 import time
 from typing import Dict, List, NamedTuple, Optional
@@ -17,12 +13,7 @@ SOURCE_KEY = "inference"
 
 
 class ImageResult(NamedTuple):
-    """一张图的推理结果。
-
-    boxes 为空且 error 为 None 表示「已推理但无目标」，
-    这与「尚未推理」是不同状态，调用方不能把两者混为一谈。
-    宽高随结果一起带出，写 sidecar 时不用再读一次图片。
-    """
+    # 一张图的推理结果。
     index: int
     path: str
     boxes: List[dict]
@@ -32,14 +23,7 @@ class ImageResult(NamedTuple):
 
 
 def _normalize_window_spec(raw):
-    """窗口参数：w/h/overlap 三个整数，坏尺寸整份丢弃。
-
-    保存的是「上次用过的参数」，不校验图尺寸——图尺寸随数据集变，
-    校验留给 `normalize_scope()` 在真正跑任务时做。
-
-    旧版本在这里存过 `min_visible`（裁剪侧的最低可见比例）；推理侧已不再
-    使用，读到时直接丢掉，不写回。
-    """
+    # 窗口参数：w/h/overlap 三个整数，坏尺寸整份丢弃。
     if not isinstance(raw, dict) or not raw:
         return {}
     out = {}
@@ -57,7 +41,7 @@ def _normalize_window_spec(raw):
 
 
 def normalize_settings(settings):
-    """把界面/配置里的原始值规整成可用的模型配置，越界值钳到合法范围。"""
+    # 把界面/配置里的原始值规整成可用的模型配置，越界值钳到合法范围。
     from labelforge.engine.onnx_tasks import SUPPORTED_TASKS
 
     settings = dict(settings or {})
@@ -105,7 +89,7 @@ def _clamp_float(value, default, low, high):
 
 
 def validate_settings(settings):
-    """返回错误文案；配置可用时返回 None。"""
+    # 返回错误文案；配置可用时返回 None。
     settings = normalize_settings(settings)
     path = settings["model_path"]
     if not path:
@@ -121,23 +105,18 @@ def validate_settings(settings):
 
 
 def model_class_names(session):
-    """从 ONNX 元数据里取类别表，取不到返回空表。"""
+    # 从 ONNX 元数据里取类别表，取不到返回空表。
     from labelforge.engine.onnx_inference import metadata_class_names
     return metadata_class_names(session)
 
 
 def sidecar_class_names_path(model_path):
-    """模型同级目录的同名类别表：模型.onnx → 模型.txt。"""
+    # 模型同级目录的同名类别表：模型.onnx → 模型.txt。
     return f"{os.path.splitext(model_path)[0]}.txt"
 
 
 def resolve_class_names(model_path, session, read_names=None):
-    """解析类别名，返回 (names, source)。
-
-    source 为 "file"（同级同名 txt）、"metadata"（模型自带 names）或 "missing"。
-    找不到就报 missing，由调用方决定是否要求手动输入；这里不编造 0 1 2 3，
-    否则标注里会写入大量无意义的类名。
-    """
+    # 解析类别名，返回 (names, source)。
     from labelforge.engine.onnx_inference import metadata_class_names, read_class_names
 
     path = sidecar_class_names_path(model_path)
@@ -152,7 +131,7 @@ def resolve_class_names(model_path, session, read_names=None):
 
 
 def write_class_names(path, names):
-    """把类别名写成一行一个的 txt；失败返回 False。"""
+    # 把类别名写成一行一个的 txt；失败返回 False。
     try:
         directory = os.path.dirname(path)
         if directory:
@@ -165,10 +144,7 @@ def write_class_names(path, names):
 
 
 def build_detector(settings, read_names=None):
-    """按配置装配 OnnxDetector；类别表优先用文件，其次用模型元数据。
-
-    不给类别表时由 OnnxDetector 自己回落到元数据，这里不重复读取。
-    """
+    # 按配置装配 OnnxDetector；类别表优先用文件，其次用模型元数据。
     from labelforge.engine.onnx_inference import read_class_names
 
     settings = normalize_settings(settings)
@@ -188,11 +164,7 @@ def build_detector(settings, read_names=None):
 
 
 def class_label_of(box):
-    """box 的类别名归属。
-
-    pose 的关键点自身 label 是关键点名字（nose 等），类别要按所属实例算；
-    实例类别在解码时写进 `pose_class`，落盘后留在 `flags` 里，两处都要读。
-    """
+    # box 的类别名归属。
     if not isinstance(box, dict):
         return ""
     owner = box.get("pose_class")
@@ -205,12 +177,7 @@ def class_label_of(box):
 
 
 def filter_by_class(boxes, class_filter):
-    """按类别名白名单过滤。
-
-    None 表示不过滤（界面默认全选就走这条）；具体集合表示只保留这些类别，
-    空集合等于全不选（结果一定为空）。界面上「默认全选」由调用方翻译成 None，
-    这里不去猜「空集合是不是没勾」。
-    """
+    # 按类别名白名单过滤。
     if class_filter is None:
         return list(boxes)
     allowed = {str(c) for c in class_filter if str(c).strip()}
@@ -218,33 +185,17 @@ def filter_by_class(boxes, class_filter):
 
 
 def is_auto_box(box):
-    """是否为上一次推理留下的结果（用 flags 记录来源，不标记为贴图）。"""
     flags = box.get("flags")
     return isinstance(flags, dict) and bool(flags.get(SOURCE_KEY))
 
 
 def is_paste_box(box):
-    """是否为贴图。贴图单独存进 json，不属于「检测框」，覆盖时不动它。"""
     flags = box.get("flags")
     return isinstance(flags, dict) and bool(flags.get("paste"))
 
 
 def merge_boxes(existing, detected, replace_auto=False, class_filter=None):
-    """把推理结果并入现有标注。
-
-    `replace_auto=True`（界面上的「覆盖」）时先清掉这一图现有的所有检测框
-    ——人工画的也清——再并入本次结果：「覆盖」的语义是本图检测框完全重来。
-    只清前一次推理框的话，手工框会与本次结果叠在一起。
-
-    贴图一律保留。`existing` 来自 sidecar，里面混着贴图条目；贴图是
-    另一条存储线，不能被这一步连带清掉。
-
-    class_filter 给定时做严格筛选：覆盖没开时，前一次推理留下的、类别不在
-    白名单里的框也要一并丢掉。否则筛选只能「加」不能「减」——上一次没筛跑出
-    的类别会一直留在画布上，看起来就像筛选没生效。
-
-    None 表示不过滤（界面默认全选），空集合表示全不选、清掉所有旧推理框。
-    """
+    # 把推理结果并入现有标注。
     kept = []
     for box in existing or []:
         if is_paste_box(box):
@@ -261,7 +212,6 @@ def merge_boxes(existing, detected, replace_auto=False, class_filter=None):
         kept.append(box)
     # 切点必须取实际保留下来的原有标注数，不能取 len(existing)：
     # 覆盖模式与类别筛选都会丢掉原有框，用原长度当切点会让前几个新结果
-    # 被当成「已有标注」而不发分组号——姿态实例框与它的前几个关键点就掉组。
     split_index = len(kept)
     for box in detected or []:
         merged = dict(box)
@@ -273,12 +223,7 @@ def merge_boxes(existing, detected, replace_auto=False, class_filter=None):
 
 
 def _remap_pose_groups(boxes, split_index):
-    """给本次新并入的 pose 实例分配不冲突的 group_id。
-
-    解码时按帧内序号 1..N 记在 `pose_group` 上，直接落盘会与图里已有的分组号
-    撞车（撞上就变成「关键点挂到别人框上」）。这里从已有最大号往后发。
-    `split_index` 之前是原有标注，之后是本次结果。
-    """
+    # 给本次新并入的 pose 实例分配不冲突的 group_id。
     split_index = max(0, min(int(split_index), len(boxes)))
     used = set()
     for box in boxes[:split_index]:
@@ -304,7 +249,7 @@ def _remap_pose_groups(boxes, split_index):
 
 
 def mark_auto_boxes(boxes):
-    """给推理结果打来源标记，保持其它 flags 不变。"""
+    # 给推理结果打来源标记，保持其它 flags 不变。
     out = []
     for box in boxes or []:
         item = dict(box)
@@ -316,16 +261,7 @@ def mark_auto_boxes(boxes):
 
 
 def detect_in_scope(rgb, detector, resize_fn, scope, conf_threshold=None):
-    """按范围跑一张图：全图 / 滑窗 / ROI / ROI+滑窗，返回原图坐标的框。
-
-    每个窗口都是「裁剪副本 → detect → 加偏移」，detect 自己完成 letterbox
-    逆变换并钳到裁剪图，所以偏移在它返回之后加，且只加一次。
-
-    ROI 的多边形掩膜只在裁剪副本上生成，不改写原图。
-
-    `conf_threshold` 传下去给每个窗口的 `detect`：跟踪开启时要拿低分框，
-    否则滑窗模式只剩高分框、两阶段关联退化成单阶段。
-    """
+    # 按范围跑一张图：全图 / 滑窗 / ROI / ROI+滑窗，返回原图坐标的框。
     from .inference_scope import (
         MODE_ROI, MODE_WINDOW,
         iter_regions, iter_windows, merge_scope_results, region_bbox,
@@ -333,7 +269,6 @@ def detect_in_scope(rgb, detector, resize_fn, scope, conf_threshold=None):
     )
 
     def _detect(target):
-        """低分阈值只在本任务需要时才往下传，避免不支持的检测器收到多余入参。"""
         if conf_threshold is None:
             return detector.detect(target, resize_fn)
         return detector.detect(target, resize_fn,
@@ -372,7 +307,6 @@ def detect_in_scope(rgb, detector, resize_fn, scope, conf_threshold=None):
 
 
 def _containment(scope):
-    """滑窗设置里的「去重比例」，0 表示关闭。"""
     from .inference_scope import DEFAULT_CONTAINMENT
     win = (scope or {}).get("windows") or {}
     try:
@@ -382,19 +316,12 @@ def _containment(scope):
 
 
 def _scope_iou(detector):
-    """跨窗合并用的 IoU：取本次任务的阈值，界面改过就跟着变。"""
+    # 跨窗合并用的 IoU：取本次任务的阈值，界面改过就跟着变。
     return float(getattr(detector, "iou_threshold", DEFAULT_IOU))
 
 
 def _masked_crop(rgb, region, x1, y1, x2, y2):
-    """裁出 [x1,y1,x2,y2)，返回 (裁剪图, 实际起点 x, 实际起点 y)。
-
-    起点取整后返回给调用方当偏移：ROI 坐标可能是小数，掩膜按整数像素
-    判定，两者若各算各的会差半个像素。
-    多边形 ROI 把界外像素涂成 letterbox 背景色，只在副本上操作，原图不动；
-    矩形 ROI 无需掩膜。掩膜用 numpy 向量化 ray-casting（逐像素调
-    `point_in_polygon` 在 640x640 窗口上要 41 万次调用，慢到不可用）。
-    """
+    # 裁出 [x1,y1,x2,y2)，返回 (裁剪图, 实际起点 x, 实际起点 y)。
     import numpy as np
     from .onnx_inference import LETTERBOX_FILL
 
@@ -443,28 +370,7 @@ def _masked_crop(rgb, region, x1, y1, x2, y2):
 def run_batch(paths, detector, loader, resize_fn, keys=None,
               progress_fn=None, is_interrupted=None, class_filter=None,
               scope=None, on_result=None):
-    """顺序推理多张图，返回 {key: ImageResult}。
-
-    key 默认是 paths 的下标；批量任务要按数据集索引写回内存与磁盘，
-    所以调用方可以传入 dataset 索引作为 key（单张推理传当前索引）。
-
-    class_filter 是允许保留的类别名集合；None 表示不过滤，空集合表示全不选
-    （结果一定为空，界面据此提示）。它只作用于本次检出的框，不动已有标注。
-
-    scope 是范围配置（全图/滑窗/ROI/ROI+滑窗）；None 表示全图，此时走原来的
-    `detector.detect()` 单次调用，结果与不传 scope 完全一致。scope 由
-    `inference_scope.normalize_scope()` 校验过，ROI 已是快照。
-
-    on_result 每张跑完立刻调用一次，参数 (key, ImageResult)。必须在这里
-    落盘，不能等整批结束：用户要看到 json 一张张出来、列表圆点逐个变绿，
-    中途取消或崩溃时已完成的图也不能白跑。
-
-    progress_fn 每张完成后调用一次，参数为
-    (position, total, 文件名, 框数, 耗时毫秒)。框数与耗时都是这一张自己的，
-    调用方不用再回查结果；失败时框数为 0，耗时仍然上报。
-
-    单张失败只记录该图的 error，不中断整批；取消时保留已完成的结果。
-    """
+    # 顺序推理多张图，返回 {key: ImageResult}。
     from .inference_scope import MODE_FULL, check_reference_size, normalize_scope
 
     results: Dict[int, ImageResult] = {}
@@ -503,7 +409,7 @@ def run_batch(paths, detector, loader, resize_fn, keys=None,
 
 
 def failure_summary(results):
-    """失败帧摘要，供批量结束后的提示使用。"""
+    # 失败帧摘要，供批量结束后的提示使用。
     failed = [r for r in results.values() if r.error]
     if not failed:
         return ""
@@ -512,13 +418,7 @@ def failure_summary(results):
 
 
 def beijing_timestamp(now=None):
-    """北京时间的时刻（`时:分:秒.毫秒`），不含年月日。
-
-    这是给推理进度窗的日志行用的：一次批量推理只跑一趟，同一秒内不会有跨天
-    的记录，年月日是纯噪声，去掉后一行更短、文件名看得更清。
-
-    界面统一按 UTC+8 显示，不跟随本机时区——本机时区变了日志时间也不该变。
-    """
+    # 北京时间的时刻（`时:分:秒.毫秒`），不含年月日。
     from datetime import datetime, timedelta, timezone
     tz = timezone(timedelta(hours=8))
     moment = now.astimezone(tz) if now is not None else datetime.now(tz)
@@ -526,7 +426,6 @@ def beijing_timestamp(now=None):
 
 
 def read_sidecar_boxes(image_path):
-    """读 sidecar 里的检测框；文件缺失或损坏返回 None（与「空标注」区分）。"""
     import json
     from labelforge.engine.shape_io import box_from_labelme_shape
 
@@ -553,11 +452,6 @@ def sidecar_path(image_path):
 
 
 def remove_empty_sidecar(image_path):
-    """json 里没有任何 shape 就删掉它，返回是否删除。
-
-    推理无检出时若留下 shapes 为 [] 的 json，数据集中会多出大量空文件，
-    后续扫描与训练都要额外过滤；只有确实无标注时才删，损坏的文件不动。
-    """
     import json
 
     json_path = sidecar_path(image_path)
@@ -584,11 +478,7 @@ def remove_empty_sidecar(image_path):
 
 
 def write_sidecar_boxes(image_path, boxes, image_width=0, image_height=0):
-    """把检测框写回 sidecar，保留 version/flags/imageData 等其它字段。
-
-    贴图与多边形按 labelme_shape_from_box 序列化，不依赖当前主窗口索引，
-    因此可以给任意图片写结果；先写临时文件再原子替换，中断不留半截 JSON。
-    """
+    # 把检测框写回 sidecar，保留 version/flags/imageData 等其它字段。
     import json
     from labelforge.core.config import LABELME_VERSION
     from labelforge.engine.shape_io import labelme_shape_from_box
@@ -640,15 +530,6 @@ def write_sidecar_boxes(image_path, boxes, image_width=0, image_height=0):
 
 def write_one_result(result, existing=None, replace_auto=False,
                      class_filter=None):
-    """把单张结果合并后写进它的 sidecar；返回是否真的写了盘。
-
-    `existing` 给 None 表示从磁盘读（调用方有更新鲜的内存时应当传进来）。
-    没检出且合并后仍无任何标注的不写盘：否则数据集中会多出大量 shapes 为 []
-    的空 json。已有标注（人工/贴图/多边形）的图照常写回，因为 replace_auto
-    可能刚好删掉了前一次写入的推理框。
-
-    失败抛 `InferenceError`，让调用方按「这张写失败」处理，别把整批拖掉。
-    """
     if result.error:
         return False
     if existing is None:
@@ -662,7 +543,6 @@ def write_one_result(result, existing=None, replace_auto=False,
                                    result.height):
             raise InferenceError(f"写入失败: {result.path}")
         return True
-    # 合并后没有标注：replace_auto 可能刚把自动框删光，
     # 这时盘上还留着它们，必须先写出真实内容再按需删文件。
     if not existing:
         remove_empty_sidecar(result.path)
@@ -675,17 +555,7 @@ def write_one_result(result, existing=None, replace_auto=False,
 
 def write_results(results, memory_boxes=None, replace_auto=False, skip_index=None,
                   class_filter=None):
-    """批量把结果写进各自 sidecar，返回 (写入数, 失败路径列表)。
-
-    逐张调用 `write_one_result`。逐张写盘（而不是攒到最后一起写）是硬要求：
-    界面按每张完成就刷新列表圆点，用户也要能随时看到已写出的 json。
-
-    memory_boxes 里已有的图以内存为准：内存可能比磁盘新，直接读盘会把
-    刚做的编辑当成不存在，进而丢掉。skip_index 交给调用方用正常保存
-    流程处理（当前显示图还涉及贴图与画布状态）。
-
-    class_filter 会传给 merge_boxes，把前一次不在白名单里的推理框也清掉。
-    """
+    # 批量把结果写进各自 sidecar，返回 (写入数, 失败路径列表)。
     memory_boxes = memory_boxes or {}
     written = 0
     failed = []

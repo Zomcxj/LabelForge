@@ -1,4 +1,4 @@
-"""主窗口的背景图列表与已删除图片视图。"""
+# 主窗口的背景图列表与已删除图片视图。
 
 import os
 
@@ -11,7 +11,7 @@ class BackgroundListMixin:
     TASK_FILTER_ORDER = ("det", "seg", "pose", "obb")
 
     def _setup_filter_menus(self):
-        """T/G 用与顶部选项一致的不自动关闭菜单（点击切换，移开收起）。"""
+        # T/G 用与顶部选项一致的不自动关闭菜单（点击切换，移开收起）。
         from ...widgets.hover_menu import HoverKeepMenu
         self._task_filter_menu = HoverKeepMenu(self, first_action_momentary=False)
         self._task_filter_menu.setObjectName("optionsMenu")
@@ -35,9 +35,7 @@ class BackgroundListMixin:
             act.triggered.connect(lambda checked, t=task: self._toggle_task_filter(t, checked))
             menu.addAction(act)
         menu.addSeparator()
-        # 「全部」也做成 checkable：原来靠文字前缀 "√ " 表示选中，勾会跟着
-        # 文字一起居中，看起来不在左侧勾选栏里。做成 checkable 后由 Qt 统一
-        # 画在左边的标记列，与上面几个选项对齐。
+        # 左侧勾选栏里；checkable 由 Qt 统一画在左边的标记列，与上面各项对齐。
         clear = QAction(tr('全部'), self)
         clear.setCheckable(True)
         clear.setChecked(not current)
@@ -58,9 +56,6 @@ class BackgroundListMixin:
             act.triggered.connect(lambda checked, g=gid: self._toggle_group_filter(g, checked))
             menu.addAction(act)
         menu.addSeparator()
-        # 「全部」也做成 checkable：原来靠文字前缀 "√ " 表示选中，勾会跟着
-        # 文字一起居中，看起来不在左侧勾选栏里。做成 checkable 后由 Qt 统一
-        # 画在左边的标记列，与上面几个选项对齐。
         clear = QAction(tr('全部'), self)
         clear.setCheckable(True)
         clear.setChecked(not current)
@@ -69,7 +64,7 @@ class BackgroundListMixin:
         menu.addAction(clear)
 
     def _current_group_ids(self):
-        """当前图出现过的 group_id（None 表示未分组），无分组时也保留 None 选项。"""
+        # 当前图出现过的 group_id（None 表示未分组），无分组时也保留 None 选项。
         gids = set()
         has_ungrouped = False
         for box in getattr(self, 'detection_boxes', []) or []:
@@ -116,7 +111,6 @@ class BackgroundListMixin:
         self._refresh_filter_menu_checks()
 
     def _refresh_filter_menu_checks(self):
-        """菜单不自动关闭，就地刷新"全部"行的勾选状态。"""
         for attr, current in (
             ('_task_filter_clear_action', getattr(self, '_task_filter', set())),
             ('_group_filter_clear_action', getattr(self, '_group_filter', set())),
@@ -143,7 +137,7 @@ class BackgroundListMixin:
                                  else f"{tr('按分组筛选')}: {', '.join(names)}")
 
     def _toggle_bg_label_list_mode(self):
-        """在统计计数与逐框列表之间切换背景标签列表。"""
+        # 在统计计数与逐框列表之间切换背景标签列表。
         current = getattr(self, '_bg_label_list_mode', 'stats')
         self._bg_label_list_mode = 'all' if current == 'stats' else 'stats'
         self._refresh_bg_label_mode_button()
@@ -156,7 +150,6 @@ class BackgroundListMixin:
         from PySide6.QtCore import QSize
         from PySide6.QtGui import QIcon
         mode = getattr(self, '_bg_label_list_mode', 'stats')
-        # stats: show "rows" icon (click → list); list: show "bars" icon (click → stats)
         if mode == 'all':
             btn.setIcon(QIcon(self._bg_label_mode_icon('stats')))
             btn.setToolTip(tr("切换到统计计数"))
@@ -167,7 +160,7 @@ class BackgroundListMixin:
         btn.setIconSize(QSize(14, 14))
 
     def _bg_label_mode_icon(self, kind):
-        """画一个小的模式图形：列表行或计数柱。"""
+        # 画一个小的模式图形：列表行或计数柱。
         from PySide6.QtGui import QPixmap, QPainter, QColor, QPen
         from PySide6.QtCore import Qt
         size = 14
@@ -194,7 +187,7 @@ class BackgroundListMixin:
         return pm
 
     def _cycle_bg_annotation_filter(self):
-        """Cycle background list filter: all → annotated → unannotated → empty."""
+        # Cycle background list filter: all → annotated → unannotate。
         order = ('all', 'annotated', 'unannotated', 'empty')
         current = getattr(self, '_bg_annotation_filter', 'all')
         try:
@@ -230,7 +223,7 @@ class BackgroundListMixin:
         btn.setVisible(not in_delete)
 
     def _apply_bg_annotation_filter(self, navigate=False):
-        """把不符合当前标注筛选的列表行隐藏掉。"""
+        # 把不符合当前标注筛选的列表行隐藏掉。
         if getattr(self, '_is_delete_view', False):
             return
         bg_list = getattr(self, 'background_list', None)
@@ -300,7 +293,7 @@ class BackgroundListMixin:
         return None
 
     def _refresh_background_item_status(self, image_index=None, image_path=None):
-        """保存或加载之后，刷新某一行的状态图标。"""
+        # 保存或加载之后，刷新某一行的状态图标。
         if getattr(self, '_is_delete_view', False):
             return
         bg_list = getattr(self, 'background_list', None)
@@ -330,7 +323,6 @@ class BackgroundListMixin:
         decorate_background_list_item(item, image_path, idx)
         mode = getattr(self, '_bg_annotation_filter', 'all')
         status = item.data(BG_ROLE_STATUS)
-        # 同步状态缓存，否则切视图时会把刚存好的图又显示成扫描中。
         cache = getattr(self, '_bg_status_by_path', None)
         if cache is None:
             cache = self._bg_status_by_path = {}
@@ -340,7 +332,7 @@ class BackgroundListMixin:
         item.setHidden(not visible)
 
     def _toggle_view_path(self):
-        """切换工作路径/移除路径视图"""
+        # 切换工作路径/移除路径视图。
         from .. import i18n
         _tr = i18n.t
         self._is_delete_view = not self._is_delete_view
@@ -404,7 +396,7 @@ class BackgroundListMixin:
         QTimer.singleShot(2000, lambda: self.status_label.setText(""))
 
     def _on_refresh_bg_list(self):
-        """刷新按钮：就地重扫文件夹增删列表项，不重新导入、不丢未保存标注。"""
+        # 刷新按钮：就地重扫文件夹增删列表项，不重新导入、不丢未保存标注。
         from PySide6.QtCore import QTimer
         changed, added, removed = self.refresh_background_list()
         if not hasattr(self, 'status_label'):
@@ -415,7 +407,7 @@ class BackgroundListMixin:
         QTimer.singleShot(2000, lambda: self.status_label.setText(""))
 
     def _refresh_background_path_texts(self):
-        """开关切换后原地刷新列表项文本，无需重载数据集。"""
+        # 开关切换后原地刷新列表项文本，无需重载数据集。
         try:
             if getattr(self, '_is_delete_view', False):
                 files = list(getattr(self, '_delete_files', []) or [])
@@ -436,7 +428,7 @@ class BackgroundListMixin:
             _write_log(f"刷新背景路径显示失败: {e}")
 
     def _bg_path_for_item(self, item, row, files):
-        """取列表项对应的真实文件路径（优先用索引/路径元数据，回退按行号）。"""
+        # 取列表项对应的真实文件路径（优先用索引/路径元数据，回退按行号）。
         from ...engine.image_loader import BG_ROLE_INDEX, BG_ROLE_PATH
         stored = item.data(BG_ROLE_PATH) if hasattr(item, 'data') else None
         if stored:
@@ -449,7 +441,7 @@ class BackgroundListMixin:
         return ''
 
     def show_background_context_menu(self, position):
-        """背景图列表右键菜单：复制图片全局路径。"""
+        # 背景图列表右键菜单：复制图片全局路径。
         lst = getattr(self, 'background_list', None)
         if lst is None:
             return
@@ -472,7 +464,7 @@ class BackgroundListMixin:
             QGuiApplication.clipboard().setText(os.path.abspath(path))
 
     def _show_work_view(self):
-        """显示工作路径列表"""
+        # 显示工作路径列表。
         self.background_list.clear()
         self._bg_item_index_cache = None
         from ...core.config import SUPPORTED_IMAGE_EXTENSIONS
@@ -486,7 +478,6 @@ class BackgroundListMixin:
                 from PySide6.QtWidgets import QListWidgetItem
                 item = QListWidgetItem(self._display_path_for(path))
                 # 扫描过的图直接用已知状态；只对没扫过的做廉价判定，
-                # 否则切回工作路径时已标注的图会退回「扫描中」灰圈。
                 decorate_background_list_item(item, path, i, light=True)
                 resolved = status_cache.get(path)
                 if resolved is not None:
@@ -514,7 +505,7 @@ class BackgroundListMixin:
             self.update_file_count()
 
     def _show_delete_view(self):
-        """显示移除路径列表"""
+        # 显示移除路径列表。
         self.background_list.clear()
         self._bg_item_index_cache = None
         from ...core.config import SUPPORTED_IMAGE_EXTENSIONS
@@ -554,7 +545,7 @@ class BackgroundListMixin:
         self.update_label_list()
 
     def _load_delete_image(self, idx):
-        """加载移除路径图片到画布"""
+        # 加载移除路径图片到画布。
         from PySide6.QtGui import QPixmap
         if 0 <= idx < len(self._delete_files):
             pixmap = QPixmap(self._delete_files[idx])

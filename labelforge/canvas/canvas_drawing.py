@@ -1,21 +1,13 @@
-"""
-Canvas 绘制逻辑 - 检测框的创建、拖动、缩放
-"""
+# Canvas 绘制逻辑 - 检测框的创建、拖动、缩放。
 from PySide6.QtCore import Qt, QRectF, QSizeF
 
 from ..core.config import DETECTION_BOX_CONFIG
 
 
 class CanvasDrawingMixin:
-    """检测框绘制、拖动、缩放"""
+    # 检测框绘制、拖动、缩放。
 
     def _can_edit_canvas(self):
-        """画布现在能不能改。
-
-        图像编辑面板开着时只放行区域绘制态：按选区裁剪要在同一块画布上
-        画矩形，其余（标注框、多边形、点、贴图拖动）一律锁住——预览态下多画
-        一个框就会写进真实数据。
-        """
         if getattr(self._editor, '_is_delete_view', False):
             return False
         # 图像编辑面板开着时放行：既要在画布上画选区，也要能拖动/缩放已有
@@ -23,19 +15,6 @@ class CanvasDrawingMixin:
         return True
 
     def _region_editing_allowed(self):
-        """现在允许编辑区域框吗（当前模式是否有在调的入口）。
-
-        两种模式的编辑入口不对称：
-        - 标注模式 → 范围面板（`_scope_panel_open`）开着才允许，管推理区域
-        - 贴图模式 → 恒允许：贴图区域没有面板，画布右键就是它的编辑入口，
-          再要求「某个面板开着」就等于谁也改不了它
-
-        标注模式下画布常停在标注模式，只靠 `_is_paste_mode()` 会让区域框
-        完全拖不动，所以这里要额外看范围面板的开关。
-
-        只放行未锁定的区域：锁定的区域要「最底层、不可修改」，由
-        `_region_at()` 跳过它，这里不必再判一次。
-        """
         if getattr(self._editor, '_image_tools_active', False):
             return True
         if self._is_paste_mode():
@@ -43,15 +22,6 @@ class CanvasDrawingMixin:
         return bool(getattr(self._editor, '_scope_panel_open', False))
 
     def _region_editable(self, index=None):
-        """区域现在可编辑吗——点击与滚轮共用同一把尺子。
-
-        区域的编辑口径与标签一致：滚动缩放、单边调整、四个角拖动。
-        平移/缩放/手柄都走 `_region_editing_allowed()`，滚轮那条分支也必须走
-        同一个判据——否则面板开着（画布停在标注模式）时滚轮会静默失效。
-
-        所以把判据收拢到这一处：贴图模式或面板开着都能编辑。锁定的区域不算
-        （`index` 给定时顺带查一下）。
-        """
         if not (self._is_paste_mode() or self._region_editing_allowed()):
             return False
         if self._active_region_fixed():
@@ -61,7 +31,7 @@ class CanvasDrawingMixin:
         return True
 
     def _handle_region_press(self, mouse_pos):
-        """语义区域绘制：左键按下定起点，拖动预览，松开完成。"""
+        # 语义区域绘制：左键按下定起点，拖动预览，松开完成。
         if not self._can_edit_canvas():
             return True
         if self._active_region_fixed():
@@ -119,23 +89,12 @@ class CanvasDrawingMixin:
         self._after_region_committed()
 
     def _after_region_committed(self):
-        """落笔后复位绘制态（一个按钮只画一个区域），并让宿主刷新区域明细。
-
-        画完立即退出绘制态：一个按钮只画一个区域，不会再连着画下一个，
-        要再画就再点一次按钮。宿主那侧靠回调把新区域刷进面板列表，
-        所以复位前后都要通知一声。
-
-        图像编辑面板是例外：它的选区就是「处理的边界」，画布画什么必须等于
-        处理用什么，所以只保留最后一笔并留在绘制态，让用户能直接重画。
-        """
         self._notify_region_changed()
         self._reset_region_drawing_state()
 
     def _reset_region_drawing_state(self):
         self.is_drawing_region = False
         self.is_drawing_region_polygon = False
-        # 连同「被 arm 过」一起清掉：画完/取消之后就不该再收左键了
-        # （「点一下画一个」），也防住模式切换后的残留绘制态。
         self._region_draw_armed_flag = False
         self.temp_region_points = []
         self.draw_start_pos = None
@@ -150,7 +109,7 @@ class CanvasDrawingMixin:
     # ---------- 多边形区域绘制（逐点添加，同 seg 标注） ----------
 
     def _handle_region_polygon_press(self, mouse_pos):
-        """多边形区域：左键逐点添加顶点。"""
+        # 多边形区域：左键逐点添加顶点。
         if not self._can_edit_canvas():
             return True
         if self._active_region_fixed():
@@ -408,7 +367,7 @@ class CanvasDrawingMixin:
         return True
 
     def _scale_polygon(self, box, factor):
-        """绕外接框中心等比缩放多边形所有顶点，并同步外接框。"""
+        # 绕外接框中心等比缩放多边形所有顶点，并同步外接框。
         points = box.get("points") or []
         if not points:
             return
@@ -515,7 +474,7 @@ class CanvasDrawingMixin:
                              group_id=group_id)
 
     def _label_choices_for_draw(self):
-        """画完框后可选标签：取整个数据集的，不只是当前列表里的。"""
+        # 画完框后可选标签：取整个数据集的，不只是当前列表里的。
         if hasattr(self, '_collect_dataset_labels'):
             labels = self._collect_dataset_labels()
             if labels:
@@ -604,7 +563,6 @@ class CanvasDrawingMixin:
             self._editor.detection_boxes_dict[idx][box_index] = \
                 self._editor.detection_boxes[box_index].copy()
         if hasattr(self._editor, '_sync_pasted_boxes_to_cache'):
-            # 带上被拖框的下标：缓存回写只认「拖的是不是粘贴副本」，
             # 不带上就会对任何框都回写。
             self._editor._sync_pasted_boxes_to_cache(box_index=box_index)
 
@@ -644,7 +602,6 @@ class CanvasDrawingMixin:
             self._sync_detection_box_to_dict(self.selected_box)
             self._needs_save = True
             if box.get("shape_type") == "point":
-                # 关键点移动后位置/状态可能变化，刷新列表警告标记
                 self._editor.update_label_list()
             self.update()
 
@@ -726,7 +683,6 @@ class CanvasDrawingMixin:
             self.update()
 
     def _rotation_handle_at_pos(self, mouse_pos, box_index):
-        """鼠标是否落在旋转框的旋转手柄上（返回 True 并进入旋转拖拽）。"""
         if box_index is None or not (0 <= box_index < len(self._editor.detection_boxes)):
             return False
         box = self._editor.detection_boxes[box_index]
@@ -764,7 +720,7 @@ class CanvasDrawingMixin:
         return math.atan2(mouse_pos.y() - cy, mouse_pos.x() - cx)
 
     def _rotate_selected_box(self):
-        """按当前鼠标角度增量旋转选中的 OBB。"""
+        # 按当前鼠标角度增量旋转选中的 OBB。
         import math
         box_index = self.selected_box
         if box_index is None or not (0 <= box_index < len(self._editor.detection_boxes)):
@@ -813,7 +769,7 @@ class CanvasDrawingMixin:
         return False
 
     def _box_handle_at_pos(self, mouse_pos, box_index, x=None, y=None, width=None, height=None):
-        """返回鼠标所在的检测框圆形缩放手柄名称，不修改编辑状态。"""
+        # 返回鼠标所在的检测框圆形缩放手柄名称，不修改编辑状态。
         if box_index is None or not (0 <= box_index < len(self._editor.detection_boxes)):
             return None
 

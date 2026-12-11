@@ -1,8 +1,4 @@
-"""画布上方的模型行：加载按钮、模型名、阈值、输入尺寸、覆盖/补充与关闭。
-
-工具栏第一个图标负责显示/隐藏这一行；关闭后两个推理图标会禁用，重新点开即恢复。
-阈值与尺寸改动即时写回 detector，不重建会话，所以调参不用重新加载模型。
-"""
+# 画布上方的模型行：加载按钮、模型名、阈值、输入尺寸、覆盖/补充与关闭。
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QLabel, QPushButton, QComboBox, QDoubleSpinBox,
@@ -16,12 +12,12 @@ from .theme import ThemeManager
 # 58px 会把小数末位裁掉：可编辑区只剩 34px，而 "0.01" 需要 48px，
 # 于是显示成 "0.0"，丢掉小数末位。
 # 74px 是项目主题下的最小可用值，可编辑区刚好 48px。
-# 注意别用裸 QDoubleSpinBox 量：项目 QSS 的内边距更宽，量出来会偏小。
+# 不要用裸 QDoubleSpinBox 测量：项目 QSS 的内边距更宽，测量结果会偏小。
 _THRESHOLD_SPIN_WIDTH = 74
 
 
 class ModelRow(QWidget):
-    """模型信息行；控件改动通过信号交给主窗口写回 detector。"""
+    # 模型信息行；控件改动通过信号交给主窗口写回 detector。
 
     thresholds_changed = Signal(float, float)
     input_size_changed = Signal(int, int)
@@ -69,7 +65,6 @@ class ModelRow(QWidget):
         self._model_name = ""
         layout.addWidget(self.name_label)
 
-        # 任务下拉：默认「自动」，按模型元数据/输出形状判定。改它只换后处理，
         # 不重建会话，所以可以在不重新加载模型的情况下纠正判错的任务。
         self.task_combo = QComboBox()
         self.task_combo.setObjectName("modelRowTask")
@@ -110,7 +105,6 @@ class ModelRow(QWidget):
 
         # 输入尺寸只对动态轴模型有意义（静态轴模型的尺寸由模型自身决定）。
         # 静态模型下整组控件（标签 + 两个输入框 + "x"）直接不显示，而不是
-        # 「显示但禁用」——摆放一组无法修改的控件只会被反复点击。
         self.size_lbl = QLabel(tr("输入尺寸"))
         layout.addWidget(self.size_lbl)
         self.size_spin_w = QSpinBox()
@@ -136,7 +130,6 @@ class ModelRow(QWidget):
         self.replace_btn.setObjectName("optionsBtn")
         self.replace_btn.setCheckable(True)
         # 默认覆盖：推理结果直接替换已有框，不叠加。该选择不写入配置，
-        # 每次启动都回到覆盖，避免上次改成补充的用户拿到叠出来的结果。
         self.replace_btn.setChecked(True)
         self.replace_btn.setFixedHeight(24)
         self.replace_btn.setToolTip(tr("覆盖：替换上一轮推理框；补充：保留并追加"))
@@ -162,15 +155,11 @@ class ModelRow(QWidget):
         self.scope_btn.clicked.connect(self.scope_requested.emit)
         layout.addWidget(self.scope_btn)
 
-        # 摘要放按钮右侧：按钮管「选哪种范围」，这里管「现在是哪种」。
-        # 必须在 stretch 之前紧跟按钮，否则会被推到行尾。
         self.scope_summary_label = QLabel("")
         self.scope_summary_label.setObjectName("modelRowScope")
         layout.addWidget(self.scope_summary_label)
 
-        # 批量的「张数范围」放在推理范围右侧。语义是结束张号：
         # 当前图是第 200 张时填 300 → 跑 200~300；填 100 → 跑 100~200。所以
-        # 它表达的是「从当前图到第 N 张」这条区间，方向由两边大小自动决定。
         #
         # 前缀名加在输入框自己左边：推理范围按钮右侧仅有一个序号时，
         # 无法判断该数字的含义。
@@ -187,7 +176,6 @@ class ModelRow(QWidget):
                "填 100 跑 100~200；0 表示不限制、跑到末尾"))
         self.batch_to_spin.setKeyboardTracking(False)
         self.batch_to_spin.valueChanged.connect(self._emit_batch_to)
-        # 用户是否手动填过张号；填过就不再被「默认末张」覆盖。
         self._batch_to_user_set = False
         layout.addWidget(self.batch_to_spin)
 
@@ -203,11 +191,7 @@ class ModelRow(QWidget):
         self._refresh_replace_text()
 
     def _add_param_separator(self, layout):
-        """插入一个 `-` 分隔符（参数行各功能组之间用）。
-
-        用 QLabel 而不是 `addSpacing`：分隔符要看得见，纯间距只是空白。
-        颜色由 `#modelRow QLabel` 的 `text_secondary` 给出，明暗主题都可读。
-        """
+        # 插入一个 `-` 分隔符（参数行各功能组之间用）。
         sep = QLabel("-")
         sep.setObjectName("modelRowSep")
         layout.addWidget(sep)
@@ -238,20 +222,12 @@ class ModelRow(QWidget):
     # ---------- 对外接口 ----------
 
     def refresh_theme(self):
-        """主窗口切换主题后重新上色（自带样式表不会随全局样式刷新）。"""
+        # 主窗口切换主题后重新上色（自带样式表不会随全局样式刷新）。
         self._apply_style()
 
     def set_model(self, name, conf, iou, size, active_providers=None, dynamic=False,
                   end2end=False, resolved_task=""):
-        """加载完成后填入模型信息。
-
-        动态轴模型的尺寸必须由用户指定，所以整组「输入尺寸」控件显示且可编辑；
-        静态轴模型的尺寸由模型自身决定，整组直接不显示——摆一组
-        无法修改的输入框只会被反复点击。
-
-        端到端模型（v26）导出时已内置 NMS，界面上的 NMS 值改了不起作用，
-        因此禁用并标注，免得用户以为调了没反应。
-        """
+        # 加载完成后填入模型信息。
         self.name_label.setText(name)
         self._model_name = name
         self._end2end = bool(end2end)
@@ -278,14 +254,6 @@ class ModelRow(QWidget):
         self.scope_btn.setEnabled(True)
 
     def set_size_fields_visible(self, visible):
-        """整组「输入尺寸」控件的显隐（含标签与 "x"）。
-
-        隐藏而不是禁用：静态模型的尺寸不可改，留着只会误导。
-
-        两侧的分隔符跟着一起藏掉一个：这组如果看不见，它左右那两条 `-`
-        就会挨在一起，显示成 `NMS [0.45] - - 覆盖`，形似多出一个分隔符。
-        组收起时只留左边那条，于是读起来仍是「… NMS - 覆盖 …」。
-        """
         for widget in (self.size_lbl, self.size_spin_w, self.size_sep_label,
                        self.size_spin_h):
             widget.setVisible(bool(visible))
@@ -293,15 +261,10 @@ class ModelRow(QWidget):
         self._size_sep_before.setVisible(bool(visible))
 
     def size_fields_visible(self):
-        """供测试/调用方核对当前是否显示了输入尺寸。"""
         return bool(self.size_lbl.isVisible())
 
     def clear_model(self):
-        """没有模型时的样子：显示引擎默认值，只留加载按钮可点。
-
-        必须显式填默认值：QDoubleSpinBox 初值是 setRange 的下限，
-        不填就会显示成 0.01 / 0.05 / 32x32 这些占位数字，形似参数异常。
-        """
+        # 没有模型时的样子：显示引擎默认值，只留加载按钮可点。
         from ..engine.onnx_inference import (
             DEFAULT_CONF, DEFAULT_INPUT_SIZE, DEFAULT_IOU,
         )
@@ -337,19 +300,14 @@ class ModelRow(QWidget):
         self._refresh_replace_text()
 
     def set_filter_summary(self, selected, total):
-        """在按钮上显示当前筛了几类，便于不打开面板也知道状态。"""
+        # 在按钮上显示当前筛了几类，便于不打开面板也知道状态。
         if selected:
             self.filter_btn.setText(f"{tr('类别筛选')}({len(selected)}/{total})")
         else:
             self.filter_btn.setText(tr("类别筛选"))
 
     def set_scope_summary(self, name, detail=""):
-        """在按钮右侧显示当前范围。
-
-        `detail` 留给参数摘要：当前只显示模式名（三种模式的参数在
-        弹窗里都能看到，摘要在行上不必再挤一行数字）。给 detail 时放进
-        tooltip，hover 仍能看到。
-        """
+        # 在按钮右侧显示当前范围。
         text = name if name and name != tr("全图") else tr("全图")
         self.scope_summary_label.setText(text)
         self.scope_summary_label.setToolTip(
@@ -359,7 +317,7 @@ class ModelRow(QWidget):
         return self.scope_summary_label.text()
 
     def retranslate(self):
-        """切语言后刷新行内文字。"""
+        # 切语言后刷新行内文字。
         self.load_btn.setText(tr("加载模型"))
         self.load_btn.setToolTip(tr("加载 ONNX 模型"))
         self.close_btn.setToolTip(tr("关闭参数行（关闭后不能推理）"))
@@ -380,7 +338,6 @@ class ModelRow(QWidget):
         self.scope_btn.setText(tr("推理范围"))
         self.scope_btn.setToolTip(tr("全图 / 滑窗 / 区域"))
         # 摘要文字要由主窗口按当前模式重设（`_refresh_scope_button`），
-        # 这里只把 tooltip 与当前文字对齐，避免切语言后 tooltip 与实际不符。
         self.scope_summary_label.setToolTip(self.scope_summary_label.text())
 
     def _tooltip(self, name, size, providers):
@@ -403,7 +360,7 @@ class ModelRow(QWidget):
     # ---------- 内部 ----------
 
     def _emit_task(self, index=None):
-        """任务下拉改动：把取值交给主窗口写回 detector（不重建会话）。"""
+        # 任务下拉改动：把取值交给主窗口写回 detector（不重建会话）。
         value = self.task_combo.currentData() or "auto"
         self.task_changed.emit(str(value))
 
@@ -411,11 +368,6 @@ class ModelRow(QWidget):
         return str(self.task_combo.currentData() or "auto")
 
     def set_task(self, task, resolved=""):
-        """同步下拉与「实际用的任务」提示。
-
-        `resolved` 是引擎判定出来的任务：选「自动」时把它显示在下拉右侧，
-        免得用户不知道这模型到底按哪种任务在解。
-        """
         index = self.task_combo.findData(str(task or "auto"))
         if index >= 0 and index != self.task_combo.currentIndex():
             self.task_combo.blockSignals(True)
@@ -424,7 +376,7 @@ class ModelRow(QWidget):
         self.set_resolved_task(resolved)
 
     def set_resolved_task(self, resolved):
-        """在模型名后显示实际任务；空值表示尚未判定。"""
+        # 在模型名后显示实际任务；空值表示尚未判定。
         self._resolved_task = str(resolved or "")
         name = self._model_name or tr("尚未加载模型")
         label = self._task_label(self._resolved_task)
@@ -445,28 +397,23 @@ class ModelRow(QWidget):
         self.input_size_changed.emit(width, height)
 
     def _emit_batch_to(self, value=None):
-        # 只有用户真手输才会走到这里（`set_batch_to` 屏蔽信号，程序化设置
-        # 不算）。标记下来，后续换数据集时不再用默认值覆盖用户的意图。
         self._batch_to_user_set = True
         self.batch_to_changed.emit(self.batch_to_target())
 
     def batch_to_target(self):
-        """「一键推理」的目标张号；0 表示不限制。"""
         return int(self.batch_to_spin.value())
 
     def set_batch_to(self, value):
-        """外部（切图/换数据集后）同步目标张号，不再回发信号造成循环。"""
+        # 外部（切图/换数据集后）同步目标张号，不再回发信号造成循环。
         spin = self.batch_to_spin
         spin.blockSignals(True)
         spin.setValue(int(value or 0))
         spin.blockSignals(False)
 
     def set_batch_to_range(self, total):
-        # 按数据集张数收窄可选范围，避免填出根本不存在的张号。
         total = int(total or 0)
         spin = self.batch_to_spin
         spin.setMaximum(max(0, total))
-        # 默认值 = 最后一张。手动填过就不再覆盖，否则一换数据集，
         # 输入的意图就被抹掉了。
         if not self._batch_to_user_set:
             spin.blockSignals(True)

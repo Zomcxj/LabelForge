@@ -1,4 +1,4 @@
-"""逐帧推理结果落盘：图片边跑边写，标注在收尾时统一写。"""
+# 逐帧推理结果落盘：图片边跑边写，标注在收尾时统一写。
 
 import json
 import os
@@ -18,12 +18,12 @@ MARKER_NAME = ".incomplete"
 
 
 def _safe(name):
-    """文件名里不能出现的字符换成下划线。"""
+    # 文件名里不能出现的字符换成下划线。
     return INVALID_NAME_CHARS.sub("_", name or "clip")
 
 
 def _unique_root(root):
-    """目录已存在且非空时改用 `<root>_2`、`<root>_3`，不覆盖上次的导出。"""
+    # 目录已存在且非空时改用 `<root>_2`、`<root>_3`，不覆盖上次的导出。
     candidate = root
     index = 2
     while os.path.isdir(candidate) and os.listdir(candidate):
@@ -33,7 +33,7 @@ def _unique_root(root):
 
 
 def _shape_from_box(box):
-    """内部框 → LabelMe shape。跟踪编号写进 flags，不占用类别名。"""
+    # 内部框 → LabelMe shape。跟踪编号写进 flags，不占用类别名。
     x, y = float(box["x"]), float(box["y"])
     w, h = float(box["width"]), float(box["height"])
     flags = {"inference": True}
@@ -51,11 +51,7 @@ def _shape_from_box(box):
 
 
 class FrameDatasetWriter:
-    """写 `<root>/images` 下的逐帧图片与同名 JSON，根下 `classes.txt` 与清单。
-
-    `images/` 里 `<stem>.jpg` 与 `<stem>.json` 成对摆放，可直接当 LabelMe
-    数据集加载；`classes.txt` 与清单留在根目录，位置与旧版一致。
-    """
+    # 写 `<root>/images` 下的逐帧图片与同名 JSON，根下 `classes.txt` 与清单。
 
     def __init__(self, root, video_name, image_format="jpg", quality=95):
         self.root = _unique_root(os.path.abspath(root))
@@ -79,7 +75,7 @@ class FrameDatasetWriter:
         return f"{self.name}_{index + 1:06d}"
 
     def write_image(self, index, rgb):
-        """写第 index 帧（0 起）的干净画面，返回路径。"""
+        # 写第 index 帧（0 起）的干净画面，返回路径。
         if not self.width or not self.height:
             self.height, self.width = int(rgb.shape[0]), int(rgb.shape[1])
         path = os.path.join(self._image_dir,
@@ -91,18 +87,13 @@ class FrameDatasetWriter:
         else:
             written = cv2.imwrite(path, bgr)
         # imwrite 失败只返回 False（磁盘满、路径被占），不检查会写出
-        # 「有标注、没图片」的半套数据集
         if not written:
             raise OSError(f"逐帧图片写入失败：{path}")
         self.image_count += 1
         return path
 
     def finalize(self, frames, class_names, snapshot, completed):
-        """写每帧标注、classes.txt 与清单。frames 为 [(帧号, 框列表)]。
-
-        `classes.txt` 以帧里实际出现的类别为准；`class_names` 只为调用方
-        兼容保留，不再整表写盘。
-        """
+        # 写每帧标注、classes.txt 与清单。frames 为 [(帧号, 框列表)]。
         for index, boxes in frames:
             data = {
                 "version": LABELME_VERSION,

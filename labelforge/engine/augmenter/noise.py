@@ -12,25 +12,21 @@ from .base import (
 
 
 def _generator(rng) -> np.random.Generator:
-    """由 random.Random（或全局 random 模块）派生 numpy Generator。
-
-    传进来的 rng 是 `random.Random`，numpy 用不了；只从它取一个整数作种子，
-    同一个 seed 仍然得到同一串噪声（与逐像素时代同样可复现）。
-    """
+    # 由 random.Random（或全局 random 模块）派生 numpy Generator。
     return np.random.default_rng(rng.randrange(2 ** 32))
 
 
 def gaussian_noise_array(
     arr: np.ndarray, mean: float, sigma: float, rng
 ) -> np.ndarray:
-    """给每个通道加高斯噪声，截断到 [0, 255]。"""
+    # 给每个通道加高斯噪声，截断到 [0, 255]。
     gen = _generator(rng)
     noise = gen.normal(mean, sigma, size=arr.shape).astype(np.float32)
     return np.clip(arr.astype(np.float32) + noise, 0, 255).astype(np.uint8)
 
 
 def salt_pepper_array(arr: np.ndarray, prob: float, rng) -> np.ndarray:
-    """按 prob 比例撒椒盐：一半置 255，一半置 0。不修改传入数组。"""
+    # 按 prob 比例撒椒盐：一半置 255，一半置 0。不修改传入数组。
     gen = _generator(rng)
     out = np.array(arr, dtype=np.uint8, copy=True)
     h, w = out.shape[:2]

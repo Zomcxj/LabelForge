@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QWi
 
 
 class _ScanSpinnerWidget(QLabel):
-    """内嵌 braille 旋转动画的扫描提示组件"""
+    # 内嵌 braille 旋转动画的扫描提示组件。
     _CHARS = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
     def __init__(self, parent=None):

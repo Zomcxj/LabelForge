@@ -1,4 +1,4 @@
-"""数据集健康自绘图表：QPainter 条形图 / 直方图，无第三方依赖。"""
+# 数据集健康自绘图表：QPainter 条形图 / 直方图，无第三方依赖。
 from PySide6.QtWidgets import QWidget
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPainter, QColor, QPen
@@ -12,13 +12,13 @@ _PALETTE = (
 
 
 def _bar_label(value, total):
-    """条形图右侧文字：数量 + 整数百分比。"""
+    # 条形图右侧文字：数量 + 整数百分比。
     pct = int(round(value / total * 100)) if total else 0
     return f"{_fmt_num(value)} ({pct}%)"
 
 
 def _fmt_num(v):
-    """面积等大数格式化：1.2k / 2.5M / 整数。"""
+    # 面积等大数格式化：1.2k / 2.5M / 整数。
     try:
         v = float(v)
     except (TypeError, ValueError):
@@ -31,16 +31,11 @@ def _fmt_num(v):
 
 
 def _hist_header(ylabel, counts):
-    """直方图左上角文字：轴名 + 总数。
-
-    必须显示总和而不是峰值柱高：三个直方图的柱高口径不同
-    （IoU 图统计的是同类框配对数），只显示峰值会让人误以为框数不一致。
-    """
+    # 直方图左上角文字：轴名 + 总数。
     return f"{ylabel}: {_fmt_num(sum(counts or []))}"
 
 
 def _fmt_tick_series(values):
-    """一组刻度用同一单位显示，避免 222 与 245.3k 混排看不懂。"""
     try:
         nums = [float(v) for v in values]
     except (TypeError, ValueError):
@@ -56,7 +51,7 @@ def _fmt_tick_series(values):
 
 
 class HealthBarChart(QWidget):
-    """横向条形图（类别分布）或纵向直方图（尺寸/长宽比/IoU）。"""
+    # 横向条形图（类别分布）或纵向直方图（尺寸/长宽比/IoU）。
 
     def __init__(self, parent=None, height=140):
         super().__init__(parent)
@@ -162,7 +157,7 @@ class HealthBarChart(QWidget):
                 painter.drawRect(x + 2, h - bar_h, col_w - 4, bar_h)
 
     def _edge_label(self, idx):
-        """第 idx 个柱子的区间文字，用于 tooltip。"""
+        # 第 idx 个柱子的区间文字，用于 tooltip。
         edges = self._edges or []
         try:
             lo = edges[idx]
@@ -175,7 +170,7 @@ class HealthBarChart(QWidget):
         return f"{lo_s} ~ {_fmt_tick_series([hi])[0]}"
 
     def mouseMoveEvent(self, event):
-        """窄柱不标数字时，用 tooltip 给出该柱的区间与计数。"""
+        # 窄柱不标数字时，用 tooltip 给出该柱的区间与计数。
         hits = getattr(self, '_bar_hits', None)
         if self._mode == 'hist' and hits:
             x = event.position().x()
@@ -225,10 +220,9 @@ class HealthBarChart(QWidget):
             text = _fmt_num(count)
             tw = fmc.horizontalAdvance(text)
             if tw > col_w - 2:
-                continue             # 柱子比数字还窄：留白，别硬塞
+                continue             # 柱子比数字还窄：留白，不绘制
             painter.setPen(text_pen)
             tx = x + col_w // 2 - tw // 2
-            # 与同一行上相邻标签重叠就跳过，宁可少标也不要糊成一团
             key = int((top - line_h) // max(1, line_h))
             if tx < last_label_right.get(key, -10 ** 9) + 3:
                 continue
@@ -238,15 +232,13 @@ class HealthBarChart(QWidget):
         edges = self._edges
         if edges:
             painter.setPen(text_pen)
-            # 原来只标首/中/末三个刻度，且中间那个落在 `len(edges)//2` 上，
+            # 只标首/中/末三个刻度时中间那个落在 `len(edges)//2` 上，
             # 与柱子的实际边界对不齐（柱子 x = idx*col_w，刻度却画在 idx*col_w-30
             # 处居中），看起来像错位。改成标在柱边界上，并按可用宽度决定
-            # 标几个：太窄就只标首末，避免标签互相压住。
             n_edges = len(edges)
             fm = painter.fontMetrics()
             widest = max((fm.horizontalAdvance(_fmt_tick_series([e])[0])
                           for e in edges), default=0)
-            # 每个刻度至少隔 4 根柱子：只按「文字宽度能否放下」算会让 900px 宽
             # 的图上标出十几个刻度（截图里 0.2k 47.4k 94.6k 挤成一排）。
             spacing_slots = max(1, (widest + 18) // max(1, col_w))
             max_ticks = max(2, n_edges // max(4, spacing_slots))
@@ -263,7 +255,6 @@ class HealthBarChart(QWidget):
             for i, label in zip(tick_idx, tick_labels):
                 lw = fm.horizontalAdvance(label)
                 # 刻度画在柱边界 i*col_w 处居中；首末两枚改用左右对齐，
-                # 否则会被窗口边缘裁掉一半。
                 if i == 0:
                     tx = 0
                 elif i == n_edges - 1:

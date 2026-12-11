@@ -1,6 +1,4 @@
-"""
-标签管理器模块 - 管理标签的增删改查操作
-"""
+# 标签管理器模块 - 管理标签的增删改查操作。
 
 import os
 from typing import TYPE_CHECKING
@@ -17,23 +15,21 @@ if TYPE_CHECKING:
 
 
 class LabelManager(QObject):
-    """标签管理器 - 管理全局标签和贴图标签"""
+    # 标签管理器 - 管理全局标签和贴图标签。
 
     # 信号：数据变更后通知编辑器刷新 UI
     data_changed = Signal()
     label_list_changed = Signal()
 
     def __init__(self, editor: "EditorProtocol", parent=None):
-        """
-        :param editor: 实现 EditorProtocol 的编辑器实例
-        """
+        # :param editor: 实现 EditorProtocol 的编辑器实例。
         super().__init__(parent)
         self.editor = editor
     
     # ========== 贴图标签管理 ==========
     
     def show_paste_label_context_menu(self, position):
-        """显示贴图标签右键菜单"""
+        # 显示贴图标签右键菜单。
         menu = QMenu()
         selected_items = self.editor.paste_label_list.selectedItems()
         
@@ -52,7 +48,7 @@ class LabelManager(QObject):
         menu.exec_(self.editor.paste_label_list.mapToGlobal(position))
     
     def add_paste_label(self):
-        """增加贴图标签"""
+        # 增加贴图标签。
         label_name, ok = dialog_helpers.get_text(
             self.editor, "增加贴图标签", "请输入新的贴图标签名称:"
         )
@@ -71,7 +67,7 @@ class LabelManager(QObject):
             self.editor.paste_label_list.addItem(label_name)
     
     def modify_paste_label(self):
-        """修改贴图标签（内存 + 磁盘 sidecar 同步改名）"""
+        # 修改贴图标签（内存 + 磁盘 sidecar 同步改名）。
         selected_items = self.editor.paste_label_list.selectedItems()
         if not selected_items:
             return
@@ -96,7 +92,7 @@ class LabelManager(QObject):
             self.rename_paste_label(old_label, new_label, rewrite_disk=True)
     
     def delete_paste_label(self):
-        """删除贴图标签"""
+        # 删除贴图标签。
         selected_items = self.editor.paste_label_list.selectedItems()
         if not selected_items:
             return
@@ -138,7 +134,7 @@ class LabelManager(QObject):
     # ========== 检测框标签管理 ==========
     
     def show_label_context_menu(self, position):
-        """显示标签（检测框标签）右键菜单"""
+        # 显示标签（检测框标签）右键菜单。
         menu = QMenu()
         selected_items = self.editor.label_list.selectedItems()
         
@@ -157,11 +153,7 @@ class LabelManager(QObject):
         menu.exec_(self.editor.label_list.mapToGlobal(position))
     
     def modify_label(self):
-        """修改标签名称。
-
-        - 列表模式（每框一行）：只改选中行对应的那一个检测框
-        - 统计模式：按标签名批量改名（当前图 + 全部背景 dict）
-        """
+        # 修改标签名称。
         selected_items = self.editor.label_list.selectedItems()
         if not selected_items:
             return
@@ -250,18 +242,7 @@ class LabelManager(QObject):
         self.rename_detection_label(old_label, new_label, rewrite_disk=True)
     
     def delete_selected_label(self):
-        """快捷键删除标签（不弹确认框）。
-
-        删除范围按「哪儿的选区更具体」决定：
-        - 画布上选中了框 → 只删那几个框（选哪删哪）；
-        - 侧栏标签列表选中了某项 → 沿用原来的语义：`all` 模式删那一行对应
-          的单个框，`stats` 模式删当前图里该标签的全部框；
-        - 都没选（焦点就在画布上但没点框）→ 删掉当前图全部标签框。
-
-        注意不能一上来就问 `label_list.selectedItems()`、空就直接 return：
-        那样焦点明明在画布上、快捷键也照常送达（`QShortcut` 本来就不受焦点
-        影响），却什么都不发生。
-        """
+        # 快捷键删除标签（不弹确认框）。
         selected_items = self.editor.label_list.selectedItems()
         canvas_selection = self._canvas_selection_state()
 
@@ -276,8 +257,6 @@ class LabelManager(QObject):
             self._finish_label_delete(current_index)
             return
         if canvas_selection == "stale":
-            # 画布状态显示为已选中，但下标全部失效（切图/重推理后残留）：
-            # 这种状态下什么都不做，否则会以「没选中」为由删光整图的框。
             return
 
         if not selected_items:
@@ -303,7 +282,7 @@ class LabelManager(QObject):
         self._finish_label_delete(current_index, label_to_delete)
 
     def _canvas_selected_box_indexes(self):
-        """画布上选中的框下标集合（只收合法整数下标）。"""
+        # 画布上选中的框下标集合（只收合法整数下标）。
         canvas = getattr(self.editor, 'canvas', None)
         if canvas is None:
             return set()
@@ -312,7 +291,7 @@ class LabelManager(QObject):
         return {i for i in raw if isinstance(i, int) and 0 <= i < total}
 
     def _canvas_raw_selection(self):
-        """画布上报的选中项原样（不筛合法性）。"""
+        # 画布上报的选中项原样（不筛合法性）。
         canvas = getattr(self.editor, 'canvas', None)
         if canvas is None:
             return []
@@ -323,24 +302,14 @@ class LabelManager(QObject):
         return raw
 
     def _canvas_selection_state(self):
-        """画布的选中状况：`none` / `valid` / `stale`。
-
-        - `none`：画布上没有任何选中迹象；
-        - `valid`：至少有一个合法下标可用（就按它删）；
-        - `stale`：有选中迹象但一个合法下标都没有（切图/重推理后残留旧下标）。
-          `stale` 必须与 `none` 区分：混为一谈会以「没选中」为由删光整图。
-        """
+        # 画布的选中状况：`none` / `valid` / `stale`。
         raw = self._canvas_raw_selection()
         if not raw:
             return "none"
         return "valid" if self._canvas_selected_box_indexes() else "stale"
 
     def _finish_label_delete(self, current_index, label_to_delete=None):
-        """删除后的收尾：缓存同步、清选中态、全局标签清理、落盘、发信号。
-
-        画布焦点与侧栏选中两条路径共用这一段，免得分头维护后行为不一致
-        （尤其「落盘」漏了的话，切图会把删掉的框又读回来）。
-        """
+        # 删除后的收尾：缓存同步、清选中态、全局标签清理、落盘、发信号。
         if current_index >= 0:
             self.editor.detection_boxes_dict[current_index] = \
                 list(self.editor.detection_boxes)
@@ -353,7 +322,6 @@ class LabelManager(QObject):
             if not still_used and label_to_delete in self.editor.global_labels:
                 self.editor.global_labels.discard(label_to_delete)
         else:
-            # 删了当前图的全部框，但别的图可能还在用，只能按「还在不在用」清
             used = {
                 box.get("label")
                 for boxes in self.editor.detection_boxes_dict.values()
@@ -371,11 +339,7 @@ class LabelManager(QObject):
             notify(current_index)
 
     def delete_label(self):
-        """删除标签。
-
-        - 列表模式（每框一行）：只删选中行对应的那一个检测框
-        - 统计模式：按标签名从所有背景删除全部同名框
-        """
+        # 删除标签。
         selected_items = self.editor.label_list.selectedItems()
         if not selected_items:
             return
@@ -461,7 +425,6 @@ class LabelManager(QObject):
         if label_to_delete in self.editor.global_labels:
             self.editor.global_labels.remove(label_to_delete)
 
-        # 保存到所有 JSON 文件：必须传 current_index，否则会把当前图片的标签写到其它图片
         for index in self.editor.detection_boxes_dict:
             self._save_detection_json_for_index(index)
 
@@ -473,7 +436,6 @@ class LabelManager(QObject):
                 notify(index)
 
     def _save_detection_json_for_index(self, index):
-        """按背景索引保存检测框，避免当前图片与其它图片标签串写。"""
         if index < 0 or index >= len(self.editor.background_images):
             return
 
@@ -502,7 +464,7 @@ class LabelManager(QObject):
         )
     
     def _dataset_labels_for_dialog(self, prefer_first=None):
-        """给标签选择对话框用的数据集标签，来源与画布一致。"""
+        # 给标签选择对话框用的数据集标签，来源与画布一致。
         labels = set()
         bg = getattr(self.editor, 'background_dataset_labels', None) or set()
         if isinstance(bg, (set, list, tuple)):
@@ -534,7 +496,7 @@ class LabelManager(QObject):
         return ordered
 
     def add_label(self, label_name=None):
-        """添加标签"""
+        # 添加标签。
         if label_name is None or isinstance(label_name, bool):
             label_name, ok = dialog_helpers.get_text(
                 self.editor, "增加标签", "请输入新的标签名称:"
@@ -551,7 +513,6 @@ class LabelManager(QObject):
             self.label_list_changed.emit()
     
     def _label_already_exists(self, label):
-        """该标签在当前数据集或本次会话里是否已经用过。"""
         if not label:
             return False
         color_map = getattr(self.editor, 'label_color_map', None)
@@ -577,7 +538,7 @@ class LabelManager(QObject):
         return False
 
     def _stats_color_for(self, label):
-        """从背景标签统计缓存里取这个标签的颜色，没有则返回 None。"""
+        # 从背景标签统计缓存里取这个标签的颜色，没有则返回 None。
         if not label:
             return ''
         cached = getattr(self.editor, '_cached_bg_label_stats', None) or []
@@ -589,12 +550,10 @@ class LabelManager(QObject):
         return ''
 
     def _apply_rename_color(self, old_label, new_label, target_exists, move_if_unused=True):
-        """改名时应用颜色规则；参数表示改名之前目标标签是否已经存在。"""
         color_map = getattr(self.editor, 'label_color_map', None)
         if not isinstance(color_map, dict):
             return
         if target_exists:
-            # Keep target's color (map → stats → allocate); never take old color.
             if new_label not in color_map:
                 stats_color = self._stats_color_for(new_label)
                 if stats_color:
@@ -611,7 +570,6 @@ class LabelManager(QObject):
                 if move_if_unused:
                     color_map.pop(old_label, None)
             elif hasattr(self.editor, 'get_label_color'):
-                # Bind whatever get_label_color returns to the new name only.
                 color = self.editor.get_label_color(old_label) if old_label else ''
                 if not color:
                     color = self.editor.get_label_color(new_label)
@@ -629,18 +587,11 @@ class LabelManager(QObject):
             _write_log(f"保存标签颜色配置失败: {e}")
 
     def _transfer_label_color(self, old_label, new_label, move_if_unused=True):
-        """改名时的颜色规则，目标标签是否存在在调用时判定。"""
         target_exists = self._label_already_exists(new_label)
-        # When called after rename, new_label is always "existing" via global_labels.
-        # Prefer explicit pre-check via _apply_rename_color from callers.
         self._apply_rename_color(old_label, new_label, target_exists, move_if_unused=move_if_unused)
 
     def _seed_stats_cache_from_disk_and_memory(self):
-        """重建完整统计：未加载的图按磁盘算，已加载的按内存算。
-
-        下标在 detection_boxes_dict 里的以内存为准，这样画布与列表上的
-        改动能及时反映，同时不会漏掉未加载的文件。
-        """
+        # 重建完整统计：未加载的图按磁盘算，已加载的按内存算。
         import os
         from .image_loader import collect_background_label_stats_and_tasks
 
@@ -653,7 +604,6 @@ class LabelManager(QObject):
             collect_background_label_stats_and_tasks(images) if images else ({}, {})
         )
 
-        # 2) Override counts for images loaded in memory (source of truth).
         if images and boxes_dict:
             for index, boxes in boxes_dict.items():
                 if not isinstance(index, int) or index < 0 or index >= len(images):
@@ -730,11 +680,7 @@ class LabelManager(QObject):
         self._seed_stats_cache_from_disk_and_memory()
 
     def _bump_cached_stats_for_box(self, box, delta=1):
-        """把一个框增量并入统计缓存，不整体重扫。
-
-        画布上增删框时调用；缓存为空或不可用时回落到完整重建，
-        避免计数悄悄对不上。
-        """
+        # 把一个框增量并入统计缓存，不整体重扫。
         label = box.get('label') if isinstance(box, dict) else None
         if not (isinstance(label, str) and label.strip()):
             return
@@ -776,11 +722,7 @@ class LabelManager(QObject):
         self.editor._cached_bg_label_stats = cached
 
     def _sync_cached_stats_label_rename(self, old_label, new_label, delta=None):
-        """改名后更新统计缓存。
-
-        delta 为 None：整体改名，旧标签的计数全部并入新标签
-        delta 为 N：只有 N 个框从旧标签挪到新标签（改单个框）
-        """
+        # 改名后更新统计缓存。
         color_map = getattr(self.editor, 'label_color_map', None)
         cached = getattr(self.editor, '_cached_bg_label_stats', None)
         if not isinstance(cached, list) or not cached:
@@ -881,7 +823,7 @@ class LabelManager(QObject):
         self.editor._cached_bg_label_stats = list(by_label.values())
 
     def rename_detection_label(self, old_label, new_label, rewrite_disk=True):
-        """在内存里改检测框或背景标签名，可选地同时改所有 sidecar JSON。"""
+        # 在内存里改检测框或背景标签名，可选地同时改所有 sidecar JSON。
         import os
 
         old_label = (old_label or "").strip()
@@ -947,7 +889,7 @@ class LabelManager(QObject):
         return True
 
     def rename_paste_label(self, old_label, new_label, rewrite_disk=False):
-        """改贴图标签名：内存列表与画布上的贴图项一起改。"""
+        # 改贴图标签名：内存列表与画布上的贴图项一起改。
         old_label = (old_label or "").strip()
         new_label = (new_label or "").strip()
         if not old_label or not new_label or old_label == new_label:
@@ -973,7 +915,7 @@ class LabelManager(QObject):
                 try:
                     item = as_paste_item(entry)
                 except TypeError:
-                    # 来源不明的坏记录原样保留，改名不该顺手删数据
+                    # 来源不明的坏记录原样保留，改名不应附带删除数据
                     updated_items.append(entry)
                     continue
                 if item.label == old_label:
@@ -1000,14 +942,7 @@ class LabelManager(QObject):
         return True
 
     def _rewrite_paste_label_on_disk(self, old_label, new_label):
-        """把所有 sidecar JSON 里 flags.paste 的 shape 改名（不动检测框）。
-
-        贴图实际保存在输出目录 `{background_dir}_paste_output/`，保存名是
-        `{prefix}_{stem}.json`（前缀用户可自由输入），按文件名匹配全部候选；
-        原目录 sidecar 也要覆盖（annotate 模式检测框写原目录，save_json 两份都写）。
-        输出目录清单按目录缓存（整库改名只 listdir 一次），匹配规则与
-        `core.utils.output_sidecar_paths` 保持一致。
-        """
+        # 把所有 sidecar JSON 里 flags.paste 的 shape 改名（不动检测框）。
         from ..core.utils import PathUtils
         dir_names = {}
 
@@ -1042,10 +977,7 @@ class LabelManager(QObject):
 
     @staticmethod
     def _rename_shapes_in_file(json_path, old_label, new_label, match=None):
-        """改写单个 sidecar：label==old 且 match(shape) 的 shape 改名，有变化才写回。
-
-        match 缺省匹配全部 shape（背景标签改名）；贴图改名传入 flags.paste 过滤。
-        """
+        # 改写单个 sidecar：label==old 且 match(shape) 的 shape 改名，有变化才写回。
         import json
         try:
             with open(json_path, 'r', encoding='utf-8') as f:
@@ -1077,7 +1009,7 @@ class LabelManager(QObject):
             _write_log(f"写入标注 JSON 失败 {json_path}: {e}")
 
     def update_global_labels(self):
-        """更新全局标签集合"""
+        # 更新全局标签集合。
         for index in self.editor.detection_boxes_dict:
             for box in self.editor.detection_boxes_dict[index]:
                 if isinstance(box.get("label"), str) and box.get("label").strip():
@@ -1088,7 +1020,7 @@ class LabelManager(QObject):
         return point_warning(point_box, self.editor.detection_boxes)
 
     def update_label_list(self):
-        """更新标签列表显示"""
+        # 更新标签列表显示。
         self.update_global_labels()
         self.editor.label_list.clear()
 
@@ -1124,7 +1056,6 @@ class LabelManager(QObject):
         if mode == 'all':
             # 当前图每个检测框一行。
             # 排序：先无组别，再按 group_id 从小到大；同组保持原框顺序。
-            # UserRole 的取值是 0x0100，这里直接写数值，免得替身上取属性报错
             def _group_sort_key(entry):
                 box_index, box = entry
                 gid = box.get("group_id")

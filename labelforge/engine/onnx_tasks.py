@@ -1,12 +1,4 @@
-"""seg / obb / pose 三种推理任务的后处理：布局识别、解码与几何转换。
-
-只做纯计算：不导入 Qt，不碰会话，坐标一律停在模型输入坐标系（letterbox
-之后）。逆变换、类别名映射与内部 box 组装由 `onnx_inference` 负责。
-
-两条导出线的差异是硬事实，见 `decode_*` 的说明：
-非端到端（v8 / v11）的框是 cx,cy,w,h，端到端（v26）是 x1,y1,x2,y2，
-但 v26 的 OBB 例外——旋转框只能表达成中心 + 宽高 + 角度。
-"""
+# seg / obb / pose 三种推理任务的后处理：布局识别、解码与几何转换。
 import ast
 import math
 from typing import List, Optional, Tuple
@@ -48,7 +40,8 @@ _TASK_ALIASES = {
 
 
 class TaskError(RuntimeError):
-    """任务识别失败或输出布局与任务不符。"""
+    # 任务识别失败或输出布局与任务不符。
+    pass
 
 
 def _metadata(session):
@@ -59,13 +52,13 @@ def _metadata(session):
 
 
 def task_from_metadata(session):
-    """读模型自带的 task 字段；没有或不认识返回 None。"""
+    # 读模型自带的 task 字段；没有或不认识返回 None。
     raw = str(_metadata(session).get("task") or "").strip().lower()
     return _TASK_ALIASES.get(raw)
 
 
 def kpt_shape_from_metadata(session):
-    """读 kpt_shape（如 [17, 3]）；没有或格式不对返回 None。"""
+    # 读 kpt_shape（如 [17, 3]）；没有或格式不对返回 None。
     raw = _metadata(session).get("kpt_shape")
     if not raw:
         return None
@@ -84,7 +77,7 @@ def kpt_shape_from_metadata(session):
 
 
 def end2end_from_metadata(session):
-    """读 end2end 标记；没有该键返回 None（交给形状判断）。"""
+    # 读 end2end 标记；没有该键返回 None（交给形状判断）。
     raw = _metadata(session).get("end2end")
     if raw is None:
         return None
@@ -92,7 +85,7 @@ def end2end_from_metadata(session):
 
 
 def pose_keypoint_names(session):
-    """读 kpt_names（如 {0: ['nose', ...]}）；没有返回空表。"""
+    # 读 kpt_names（如 {0: ['nose', ...]}）；没有返回空表。
     raw = _metadata(session).get("kpt_names")
     if not raw:
         return []
@@ -108,11 +101,7 @@ def pose_keypoint_names(session):
 
 
 def static_shape(out):
-    """输出的静态维度；含符号名（`batch_size`、None）时返回 None。
-
-    动态轴导出的模型会把维度写成名字，`int()` 直接转会抛 ValueError。
-    这种输出不是检测头，跳过即可，不该当成错误往上抛。
-    """
+    # 输出的静态维度；含符号名（`batch_size`、None）时返回 None。
     dims = []
     for dim in out.shape:
         try:
@@ -123,7 +112,7 @@ def static_shape(out):
 
 
 def proto_index(outputs):
-    """找掩膜原型输出：4 维且通道数等于 MASK_DIM。返回 (下标, shape) 或 None。"""
+    # 找掩膜原型输出：4 维且通道数等于 MASK_DIM。返回 (下标, shape) 或 None。
     for index, out in enumerate(outputs):
         shape = static_shape(out)
         if shape and len(shape) == 4 and shape[1] == MASK_DIM:
@@ -141,12 +130,7 @@ def _head_shapes(outputs):
 
 
 def channel_count(shape):
-    """3 维输出的通道数。
-
-    非端到端是 [1, 4+C+tail, N]，端到端是 [1, N, 4+2+tail]；两种布局的通道轴
-    都远小于候选轴（候选数通常 ≥ 300），取两轴中的小值即可，不必先判断谁是
-    通道轴。任一轴为 1 时（单候选或单通道的退化输出）取另一个。
-    """
+    # 3 维输出的通道数。
     dims = [int(d) for d in shape]
     if len(dims) == 3 and dims[0] == 1:
         dims = dims[1:]
@@ -159,7 +143,7 @@ def channel_count(shape):
 
 
 def tail_width(task, kpt_count=0):
-    """各任务在类别分数之后的额外通道数。"""
+    # 各任务在类别分数之后的额外通道数。
     if task == TASK_SEG:
         return MASK_DIM
     if task == TASK_OBB:
@@ -170,16 +154,7 @@ def tail_width(task, kpt_count=0):
 
 
 def detect_task_from_outputs(outputs, num_classes=None, kpt_shape=None):
-    """按输出形状推任务；推不出返回 None（调用方须要求显式指定）。
-
-    有 4 维原型输出就是分割；否则拿唯一的 3 维头，用「通道数 = 4 + 类别数 +
-    额外通道」反推。
-
-    只有类别数已知才能判 OBB / 姿态：4+C 与 4+C+1 只差一列（80 类检测
-    85 列 == 80 类 OBB 85 列），类别数未知时这两者的候选会大面积撞车，猜错
-    就是把整批标注解成旋转框。所以类别数未知时只认端到端形态，其余一律
-    交给产出 None 或退回检测。
-    """
+    # 按输出形状推任务；推不出返回 None（调用方须要求显式指定）。
     if proto_index(outputs) is not None:
         return TASK_SEG
     heads = _head_shapes(outputs)
@@ -205,10 +180,6 @@ def detect_task_from_outputs(outputs, num_classes=None, kpt_shape=None):
 
 
 def _as_rows(raw, name):
-    """(1, A, B) 或 (A, B) 统一成「行是检出」的 2D 布局。
-
-    通道轴一定更短，所以「行数 < 列数」时转置。与检测头同一套判据。
-    """
     arr = np.asarray(raw, dtype=np.float32)
     if arr.ndim == 3:
         if arr.shape[0] != 1:
@@ -222,11 +193,6 @@ def _as_rows(raw, name):
 
 
 def _resolve_end2end(end2end, channels, rows, num_classes, task, kpt_count):
-    """端到端与否：显式标记优先，否则按通道数 + 行数分辨率判别。
-
-    两种布局的通道数可能撞车（如 2 类分割：非端到端 4+2+32=38，端到端也是 38），
-    但行数不会：端到端固定输出 max_det 行（300），非端到端是锚点数（数千）。
-    """
     tail = tail_width(task, kpt_count)
     end2 = 4 + 2 + tail
     nonend = (4 + int(num_classes) + tail) if (num_classes or 0) > 0 else None
@@ -243,11 +209,7 @@ def _resolve_end2end(end2end, channels, rows, num_classes, task, kpt_count):
 
 def decode_rows(raw, task, num_classes=None, kpt_count=0, end2end=None,
                 conf_threshold=0.25, max_det=DEFAULT_MAX_DET):
-    """按任务拆出 (框, 分数, 类别 id, 尾巴通道)。
-
-    返回的框在模型输入坐标系：非端到端是 cx,cy,w,h，端到端是 x1,y1,x2,y2。
-    尾巴通道：seg 是 32 个掩膜系数，obb 是 1 个弧度角，pose 是 K*3 个关键点。
-    """
+    # 按任务拆出 (框, 分数, 类别 id, 尾巴通道)。
     arr = _as_rows(raw, task)
     channels = arr.shape[1]
     tail = tail_width(task, kpt_count)
@@ -273,8 +235,7 @@ def decode_rows(raw, task, num_classes=None, kpt_count=0, end2end=None,
                     f"{task} 输出末维 {channels} 装不下 {num_classes} 个类别")
         elif task == TASK_OBB and channels >= 4 + TASK_SCORE_SLACK + 1:
             # 类别数未知时最末一列固定是角度，前 4 列是框，中间全是类别分数。
-            # 按 a-z 顺序猜类别数在这类模型上必错（自定义类别名不排序），
-            # 所以取「预留一列给分数」的上界，宁可能力弱一点也不能解错布局。
+            # 按 a-z 顺序猜类别数在这类模型上必然出错（自定义类别名无序），
             tail = 1
         else:
             tail = tail_width(task, kpt_count)
@@ -300,7 +261,7 @@ def decode_rows(raw, task, num_classes=None, kpt_count=0, end2end=None,
 
 
 def cxcywh_to_xyxy(box):
-    """(N,4) 中心宽高 -> 左上右下；输入不被改写。"""
+    # (N,4) 中心宽高 -> 左上右下；输入不被改写。
     out = np.array(box, dtype=np.float32, copy=True)
     if out.size:
         cx, cy = out[:, 0].copy(), out[:, 1].copy()
@@ -311,16 +272,6 @@ def cxcywh_to_xyxy(box):
 
 
 def obb_corners(cx, cy, width, height, angle):
-    """旋转框四角，顺时针（屏幕坐标，y 向下），起点在「左上」。
-
-    宽向量是 (w/2·cos, w/2·sin)，高向量必须与它垂直，即 (−h/2·sin, h/2·cos)。
-    写成 (h/2·sin, h/2·cos) 会得到一组斜平行四边形而不是矩形：45° 时四点还会
-    退化成一条直线。
-
-    输出顺序是「左上 → 左下 → 右下 → 右上」，与手绘旋转框
-    （`shape_io.rect_to_rotation_points`：左上 → 右上 → 右下 → 左下）同为顺时针。
-    绕向不能反：画布的旋转手柄沿 p0→p1 的外法线放，绕向反了手柄就落到框内。
-    """
     cos_a, sin_a = math.cos(float(angle)), math.sin(float(angle))
     wx, wy = float(width) / 2.0 * cos_a, float(width) / 2.0 * sin_a
     hx, hy = -float(height) / 2.0 * sin_a, float(height) / 2.0 * cos_a
@@ -334,11 +285,7 @@ def obb_corners(cx, cy, width, height, angle):
 
 def mask_coeffs_to_polygon(coeffs, protos, box_xyxy, input_size,
                            threshold=MASK_THRESHOLD):
-    """一组掩膜系数 -> 模型输入坐标系下的多边形顶点；取不出返回 None。
-
-    做法与 ultralytics 一致：系数乘原型得到低分辨率概率图，按框裁切后放大到
-    框尺寸再二值化，最后取最大外轮廓。邻近目标的掩膜不互相污染，全靠裁切。
-    """
+    # 一组掩膜系数 -> 模型输入坐标系下的多边形顶点；取不出返回 None。
     try:
         import cv2
     except ImportError as exc:
@@ -396,10 +343,7 @@ def mask_coeffs_to_polygon(coeffs, protos, box_xyxy, input_size,
 
 
 def rotated_iou(quad_a, quad_b):
-    """两个凸四边形的精确交并比；顶点不足或面积为 0 时返回 0。
-
-    缺 OpenCV 时退回外接矩形 IoU（NMS 是增强，不该让整个推理失败）。
-    """
+    # 两个凸四边形的精确交并比；顶点不足或面积为 0 时返回 0。
     pts_a = np.asarray(quad_a, dtype=np.float32).reshape(-1, 2)
     pts_b = np.asarray(quad_b, dtype=np.float32).reshape(-1, 2)
     if len(pts_a) < 3 or len(pts_b) < 3:
@@ -415,7 +359,7 @@ def rotated_iou(quad_a, quad_b):
             return 0.0
         inter, _ = cv2.intersectConvexConvex(pts_a, pts_b, handleNested=True)
     except Exception:
-        # 自交/退化多边形：算不了就按不重合处理，宁可多留一个框
+        # 自交或退化多边形：无法计算时按不重合处理，保留该框
         return 0.0
     inter = float(inter)
     if inter <= 0.0:
@@ -460,11 +404,7 @@ def _box_pair_iou(a, b):
 
 
 def nms_rotated(items, iou_threshold=0.45):
-    """旋转框 NMS：按分数贪心，同类别旋转 IoU 超阈值即抑制。
-
-    返回保留下标（与 `nms_per_class` 同口径）。顶点不是四角的项退回外接矩形。
-    用真实多边形算 IoU：两根交叉的长条框外接矩形几乎重合，轴对齐口径会误删。
-    """
+    # 旋转框 NMS：按分数贪心，同类别旋转 IoU 超阈值即抑制。
     if not items:
         return []
     threshold = float(iou_threshold)
@@ -484,11 +424,7 @@ def nms_rotated(items, iou_threshold=0.45):
 
 def decode_seg(head, protos, num_classes=None, end2end=None, input_size=None,
                conf_threshold=0.25, max_det=DEFAULT_MAX_DET):
-    """分割：返回 [{box, score, class_id, points}, ...]，坐标为模型输入坐标系。
-
-    轮廓取不出来的检出按矩形落盘（points 为 None），不丢结果。
-    `input_size` 是模型输入宽高；不传时按原型是输入的 1/4 反推（ultralytics 惯例）。
-    """
+    # 分割：返回 [{box, score, class_id, points}, ...]，坐标为模型输入坐标系。
     box, scores, class_ids, coeffs, box_xyxy = decode_rows(
         head, TASK_SEG, num_classes=num_classes, end2end=end2end,
         conf_threshold=conf_threshold, max_det=max_det)
@@ -514,10 +450,7 @@ def decode_seg(head, protos, num_classes=None, end2end=None, input_size=None,
 
 def decode_obb(head, num_classes=None, end2end=None, conf_threshold=0.25,
                max_det=DEFAULT_MAX_DET):
-    """OBB：返回 [{box, score, class_id, corners, angle}, ...]。
-
-    两条线的框都按中心宽高 + 弧度解，末列是角度。外接矩形单独给出，供 NMS 用。
-    """
+    # OBB：返回 [{box, score, class_id, corners, angle}, ...]。
     box, scores, class_ids, tail, _ = decode_rows(
         head, TASK_OBB, num_classes=num_classes, end2end=end2end,
         conf_threshold=conf_threshold, max_det=max_det)
@@ -541,10 +474,7 @@ def decode_obb(head, num_classes=None, end2end=None, conf_threshold=0.25,
 def decode_pose(head, kpt_count, num_classes=None, end2end=None,
                 conf_threshold=0.25, kpt_conf=DEFAULT_KPT_CONF,
                 max_det=DEFAULT_MAX_DET):
-    """姿态：返回 [{box, score, class_id, keypoints}, ...]。
-
-    keypoints 为 [(x, y, conf), ...]，已按可见度置信度过滤；坐标为模型输入坐标系。
-    """
+    # 姿态：返回 [{box, score, class_id, keypoints}, ...]。
     count = int(kpt_count)
     if count <= 0:
         raise TaskError("姿态任务需要关键点个数（kpt_shape），当前为 0")
@@ -576,7 +506,7 @@ def decode_pose(head, kpt_count, num_classes=None, end2end=None,
 def decode_task(task, head, protos=None, num_classes=None, kpt_shape=None,
                 end2end=None, input_size=None, conf_threshold=0.25,
                 kpt_conf=DEFAULT_KPT_CONF, max_det=DEFAULT_MAX_DET):
-    """按任务分派解码；det 不在此处（仍由 onnx_inference 的检测解码器负责）。"""
+    # 按任务分派解码；det 不在此处（仍由 onnx_inference 的检测解码器负责）。
     if task == TASK_SEG:
         if protos is None:
             raise TaskError("分割任务缺少掩膜原型输出")

@@ -1,29 +1,13 @@
-"""导出器公共基类：把画布数据收集成条目，交给 dataset_converter 写出。
-
-职责划分：
-- 本模块只负责「从编辑器侧取数」——挑选类别、跳过空图、按需复制/解码
-  源图，产出统一结构的条目列表；
-- 序列化与落盘全部交给 ``dataset_converter`` 的写出层（``_write_yolo`` /
-  ``_write_coco`` / ``_write_voc``）。那边已有分块、进度与中断处理，且 VOC
-  走 ``ET.SubElement``（自动转义标签里的 ``&``/``<``），不再手拼 XML。
-
-这样做的原因：同一份数据集早期有三套写出实现（导出器、格式转换、数据增强
-落盘），VOC 的转义与 YOLO 的钳制规则各写各的，改一处漏两处。现在只有一份。
-"""
+# 导出器公共基类：从编辑器侧取数，交给 dataset_converter 写出。
 import os
 from typing import Callable, Dict, List, Optional
 
-#: 导出条目：{'stem', 'boxes', 'width', 'height', 'img_path', 'image'}
 #: ``image`` 为 QImage 或 None；为 None 时按 ``img_path`` 复制源图。
 ExportItem = Dict[str, object]
 
 
 class BaseExporter:
-    """导出器基类。
-
-    子类实现 ``_output_format()`` 返回目标格式（``yolo`` / ``coco`` / ``voc``），
-    必要时覆盖 ``_task()`` 指定 YOLO 的任务类型。
-    """
+    # 导出器基类。
 
     def __init__(self, output_dir: str, on_progress: Callable = None,
                  is_interrupted: Callable = None):
@@ -34,11 +18,11 @@ class BaseExporter:
     # ---------- 子类接口 ----------
 
     def _output_format(self) -> str:
-        """目标格式键，供 ``dataset_converter.output_layout()`` 使用。"""
+        # 目标格式键，供 ``dataset_converter.output_layout()`` 使用。
         raise NotImplementedError
 
     def _task(self) -> str:
-        """YOLO 任务类型（det/seg/obb/pose）；非 YOLO 格式忽略。"""
+        # YOLO 任务类型（det/seg/obb/pose）；非 YOLO 格式忽略。
         return "det"
 
     # ---------- 收集 ----------
@@ -51,18 +35,14 @@ class BaseExporter:
         skip_empty: bool = False,
         input_data: Optional[List[dict]] = None,
     ):
-        """执行导出。
-
-        ``input_data`` 给定时按它导出（每条自带 stem/boxes/尺寸），否则用
-        ``background_images`` + ``detection_boxes_dict`` 组合。
-        """
+        # 执行导出。
         items = self._collect(input_data, background_images,
                               detection_boxes_dict, selected_labels, skip_empty)
         self._write(items, selected_labels)
 
     def _collect(self, input_data, background_images, detection_boxes_dict,
                  selected_labels, skip_empty) -> List[ExportItem]:
-        """把两种输入形态统一成条目列表，并按勾选的类别过滤。"""
+        # 把两种输入形态统一成条目列表，并按勾选的类别过滤。
         allowed = set(selected_labels or ())
         items: List[ExportItem] = []
 
@@ -102,14 +82,13 @@ class BaseExporter:
 
     @staticmethod
     def _filter_boxes(boxes, allowed) -> List[dict]:
-        """只保留勾选类别的框；空集合表示一个都不留（与「全选」区分在调用方）。"""
         if not allowed:
             return []
         return [box for box in boxes if box.get("label") in allowed]
 
     @staticmethod
     def _image_size(img_path: str):
-        """读图片宽高；只读文件头，不整图解码（万图导出时快一个数量级）。"""
+        # 读图片宽高；只读文件头，不整图解码（万图导出时快一个数量级）。
         from .dataset_converter import read_image_size
         size = read_image_size(img_path)
         return size if size else (0, 0)
@@ -117,7 +96,7 @@ class BaseExporter:
     # ---------- 写出 ----------
 
     def _write(self, items: List[ExportItem], selected_labels: List[str] = None):
-        """把条目交给 dataset_converter 写出。"""
+        # 把条目交给 dataset_converter 写出。
         from . import dataset_converter as dc
 
         class_names = self._class_names(items, selected_labels)
@@ -127,7 +106,6 @@ class BaseExporter:
         dataset = self._build_dataset(items, class_names)
         layout = self._layout()
         os.makedirs(self.output_dir, exist_ok=True)
-        # 导出器的输出结构是对外契约（用户按它在训练脚本里找文件），
         # 与格式转换窗口的目录名不同——这里显式给布局，不用 layout() 的默认值。
         os.makedirs(layout["images"], exist_ok=True)
         if self._uses_dir_annotations():
@@ -157,20 +135,11 @@ class BaseExporter:
                 self.on_progress(done, total)
 
     def _uses_dir_annotations(self) -> bool:
-        """标注是按图各写一个文件（放目录里）还是汇总成一个文件。"""
+        # 标注是按图各写一个文件（放目录里）还是汇总成一个文件。
         return self._output_format() in ("yolo", "voc")
 
     def _layout(self) -> dict:
-        """输出目录结构。
-
-        - yolo：`images/` + `labels/` + `data.yaml`
-        - voc：`images/` + `labels/`（每图一个 xml）
-        - coco：`images/` + 根目录下 `coco_detection.json`
-
-        注意与 ``dataset_converter.output_layout()`` 不同：那边是「格式转换」
-        窗口的目录约定（voc 用 `annotations/`），这里沿用导出器一直以来的
-        `labels/`——用户的训练脚本按这个名字找标注。
-        """
+        # 输出目录结构。
         fmt = self._output_format()
         images = os.path.join(self.output_dir, "images")
         if fmt == "coco":
@@ -188,7 +157,6 @@ class BaseExporter:
 
     @staticmethod
     def _class_names(items: List[ExportItem], selected_labels: List[str] = None):
-        """类别表：优先用勾选的（保序），否则按条目里出现的类别排序。"""
         if selected_labels:
             names = sorted(set(str(name) for name in selected_labels if str(name)))
             if names:
@@ -202,7 +170,7 @@ class BaseExporter:
         return sorted(found)
 
     def _build_dataset(self, items: List[ExportItem], class_names: List[str]):
-        """把条目转成 dataset_converter 的 Dataset/Detections 结构。"""
+        # 把条目转成 dataset_converter 的 Dataset/Detections 结构。
         from . import dataset_converter as dc
 
         index_of = {name: i for i, name in enumerate(class_names)}
@@ -214,7 +182,6 @@ class BaseExporter:
             ext = os.path.splitext(source)[1] if source else ".jpg"
             file_name = f"{stem}{ext or '.jpg'}"
 
-            # 用「条目序号」当键：img_path 可能为空（画布内合成图），
             # 空字符串做键会让所有条目落到同一条记录上。
             key = self._key_for(item, position)
             dataset.image_paths.append(key)
@@ -233,10 +200,7 @@ class BaseExporter:
         return dataset
 
     def _persist_in_memory_image(self, image, file_name: str) -> str:
-        """把内存 QImage 写进输出目录的 images/ 下，返回落盘路径。
-
-        写出层随后会把它「复制」到最终位置；同目录时复制是空操作。
-        """
+        # 把内存 QImage 写进输出目录的 images/ 下，返回落盘路径。
         images_dir = os.path.join(self.output_dir, "images")
         try:
             os.makedirs(images_dir, exist_ok=True)
@@ -251,11 +215,6 @@ class BaseExporter:
 
     @staticmethod
     def _key_for(item: ExportItem, position: int) -> str:
-        """条目标识：优先用源图路径；没有源图时用「stem + 全局唯一后缀」。
-
-        键会经 ``dataset.name_of()`` 决定输出文件名，所以不能用 ``__item_0__``
-        这类占位符——那会变成磁盘上的文件名。
-        """
         source = item.get("img_path") or ""
         if source:
             return source
@@ -263,7 +222,7 @@ class BaseExporter:
         return f"{stem}#{position}"
 
     def _detections_for(self, item: ExportItem, index_of: Dict[str, int]):
-        """把一条目的框转成 Detections。"""
+        # 把一条目的框转成 Detections。
         from . import dataset_converter as dc
 
         det = dc._empty_detections()
@@ -276,7 +235,6 @@ class BaseExporter:
             points = box.get("points") or None
 
             if shape_type == "point":
-                # 关键点的外接框是零尺寸，写进 box_xyxy 会被「退化框」判据
                 # 连整条记录一起丢掉（pose 就只剩关键点、没有 bbox）。
                 # 这里给它一个名义上的 1px 框，实际坐标由 points 决定。
                 anchor = points[0] if points else (box.get("x", 0), box.get("y", 0))
@@ -318,7 +276,7 @@ class BaseExporter:
         return det
 
     def _slice(self, dataset, items: List[ExportItem], start: int, stop: int):
-        """取 [start, stop) 区间的子数据集，供分块写出。"""
+        # 取 [start, stop) 区间的子数据集，供分块写出。
         from . import dataset_converter as dc
 
         keys = [self._key_for(item, i) for i, item in enumerate(items)][start:stop]

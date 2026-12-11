@@ -1,6 +1,4 @@
-"""
-工具模块 - 提供跨平台路径处理、排序等工具函数
-"""
+# 工具模块 - 提供跨平台路径处理、排序等工具函数。
 import os
 import sys
 import re
@@ -9,27 +7,18 @@ from PySide6.QtCore import Qt
 
 
 class PathUtils:
-    """跨平台路径处理工具类"""
+    # 跨平台路径处理工具类。
     
     @staticmethod
     def normalize_path(path):
-        """
-        规范化路径，使用当前操作系统的路径分隔符
-        :param path: 输入路径
-        :return: 规范化后的路径
-        """
+        # 规范化路径，使用当前操作系统的路径分隔符。
         if not path:
             return path
         return os.path.normpath(path)
     
     @staticmethod
     def to_display_path(path):
-        """
-        将路径转换为显示格式
-        Windows 下使用反斜杠，Linux 下使用正斜杠
-        :param path: 输入路径
-        :return: 显示格式的路径
-        """
+        # 将路径转换为显示格式。
         if not path:
             return path
         normalized = os.path.normpath(path)
@@ -40,14 +29,7 @@ class PathUtils:
     
     @staticmethod
     def to_relative_display_path(path, base):
-        """
-        把路径转成相对 base 目录的显示路径。
-
-        base 为空、path 与 base 不同盘符（Windows）时回退为绝对显示路径。
-        :param path: 要显示的路径
-        :param base: 基准目录
-        :return: 显示格式的相对路径，无法相对化时返回绝对显示路径
-        """
+        # 把路径转成相对 base 目录的显示路径。
         if not path:
             return path
         if not base:
@@ -61,40 +43,24 @@ class PathUtils:
 
     @staticmethod
     def to_file_path(path):
-        """
-        将路径转换为文件系统格式
-        使用当前操作系统的路径分隔符
-        :param path: 输入路径
-        :return: 文件系统格式的路径
-        """
+        # 将路径转换为文件系统格式。
         if not path:
             return path
         return os.path.normpath(path)
     
     @staticmethod
     def join_path(*args):
-        """
-        跨平台路径拼接
-        :param args: 路径组件
-        :return: 拼接后的路径
-        """
+        # 跨平台路径拼接。
         return os.path.join(*args)
     
     @staticmethod
     def get_path_separator():
-        """
-        获取当前操作系统的路径分隔符
-        :return: 路径分隔符
-        """
+        # 获取当前操作系统的路径分隔符。
         return os.sep
     
     @staticmethod
     def get_output_dir(original_file_path):
-        """
-        生成输出目录路径（不创建目录，由实际保存时创建）
-        :param original_file_path: 原始文件路径
-        :return: 输出目录路径
-        """
+        # 生成输出目录路径（不创建目录，由实际保存时创建）。
         from .config import OUTPUT_DIR_SUFFIX
         background_dir = os.path.dirname(original_file_path)
         output_dir = f"{background_dir}{OUTPUT_DIR_SUFFIX}"
@@ -102,12 +68,7 @@ class PathUtils:
     
     @staticmethod
     def generate_save_path(original_file_path, prefix=None):
-        """
-        生成保存路径
-        :param original_file_path: 原始文件路径
-        :param prefix: 文件名前缀
-        :return: (完整路径，基础文件名，前缀)
-        """
+        # 生成保存路径。
         
         original_file_name = os.path.basename(original_file_path)
         output_dir = PathUtils.get_output_dir(original_file_path)
@@ -127,12 +88,7 @@ class PathUtils:
 
 
 def output_sidecar_paths(image_path, output_dir):
-    """输出目录中属于该图片的 sidecar 路径（前缀可变，按文件名 stem 匹配）。
-
-    保存名是 `{prefix}_{stem}.json`（前缀由用户自由输入，可为空），不能
-    硬编码 `{stem}.json`；按 stem 完全相等或以 `_{stem}` 结尾匹配。
-    每图一次 listdir：超大输出目录可改为按 output_dir 缓存目录清单。
-    """
+    # 输出目录中属于该图片的 sidecar 路径（前缀可变，按文件名 stem 匹配）。
     stem = os.path.splitext(os.path.basename(image_path))[0]
     exact = []
     suffix = []
@@ -149,27 +105,17 @@ def output_sidecar_paths(image_path, output_dir):
         elif base.endswith(f"_{stem}"):
             suffix.append(os.path.join(output_dir, name))
     # 精确匹配优先：`big_cat.json` 不该被 `cat.png` 当成自己的 sidecar
-    # （残留：无精确匹配时 `_{stem}` 后缀仍可能撞名，前缀由用户自由输入，无法完全消除）
     return exact or suffix
 
 
 def natural_sort_key(s):
-    """
-    自然排序键函数，用于正确处理数字和字母的混合排序
-    :param s: 字符串
-    :return: 排序键
-    """
+    # 自然排序键函数，用于正确处理数字和字母的混合排序。
     def convert(text):
         return int(text) if text.isdigit() else text.lower()
     return [convert(c) for c in re.split('([0-9]+)', s)]
 
 
 def format_size_ratio(width, height, image_width, image_height):
-    """把框的像素宽高格式化成「像素 + 占图片百分比」。
-
-    占比基准是图片原始宽高，与画布缩放无关。图片尺寸缺失或非正时
-    只返回像素部分，避免除零。
-    """
     try:
         w, h = int(width), int(height)
     except (TypeError, ValueError):
@@ -187,13 +133,7 @@ def format_size_ratio(width, height, image_width, image_height):
 
 
 def create_thumbnail(pixmap, max_width, max_height):
-    """
-    创建缩略图，等比缩放到网格大小，边缘填充透明背景
-    :param pixmap: 原始图片 QPixmap
-    :param max_width: 网格宽度
-    :param max_height: 网格高度
-    :return: 缩略图 QPixmap（固定大小）
-    """
+    # 创建缩略图，等比缩放到网格大小，边缘填充透明背景。
     orig_width = pixmap.width()
     orig_height = pixmap.height()
 
@@ -229,12 +169,7 @@ def create_thumbnail(pixmap, max_width, max_height):
 
 
 def create_app_icon(script_dir):
-    """
-    从本地 icoo.png 文件加载应用图标
-    支持 PyInstaller 打包后的环境
-    :param script_dir: 脚本所在目录
-    :return: QIcon
-    """
+    # 从本地 icoo.png 文件加载应用图标。
     # 尝试不同的图标路径
     icon_paths = [
         # 开发环境路径（从 ui/ 目录向上两级到项目根目录）
@@ -262,11 +197,7 @@ def create_app_icon(script_dir):
 
 
 def extract_label_name(label_text):
-    """
-    从标签文本中提取纯标签名称，去除"(count)"部分
-    :param label_text: 标签文本（可能包含计数）
-    :return: 纯标签名称
-    """
+    # 从标签文本中提取纯标签名称，去除"(count)"部分。
     if "⚠" in label_text:
         label_text = label_text.split("⚠")[0].rstrip()
     if " (" in label_text:
@@ -280,12 +211,11 @@ def extract_label_name(label_text):
     return label_text
 
 
-# 标签列表“任务徽标”在 item 上存储任务类型的 role（Qt.UserRole 段，避开 0x0100 的 box 索引）
 TASK_DATA_ROLE = 0x0101
 
 
 def shape_task_type(box):
-    """检测框对应的标注任务：det / seg / pose / obb。"""
+    # 检测框对应的标注任务：det / seg / pose / obb。
     if not isinstance(box, dict):
         return "det"
     return {
@@ -296,7 +226,6 @@ def shape_task_type(box):
 
 
 def box_matches_filter(box, task_filter=None, group_filter=None):
-    """框是否通过任务/分组筛选。filter 为空集合表示不筛选（全部）。"""
     if task_filter:
         if shape_task_type(box) not in task_filter:
             return False
@@ -307,7 +236,6 @@ def box_matches_filter(box, task_filter=None, group_filter=None):
 
 
 def box_visible(editor, box):
-    """按编辑器的任务/分组筛选判断框是否可见（属性缺失视为不筛选）。"""
     return box_matches_filter(
         box,
         getattr(editor, '_task_filter', None) or None,
@@ -316,14 +244,7 @@ def box_visible(editor, box):
 
 
 def parse_label_stat_item(item):
-    """把一条标签统计项解析成 (label, count, color)。
-
-    label 为空或不是 dict 时返回 None（调用方跳过）。count 一律取非负整数，
-    坏值按 0 处理；color 去空白后可能是空串。
-
-    背景标签统计同时出现在两处：记忆记录的持久化，和统计弹窗读缓存。两处
-    口径必须一致，否则同一份数据在两个界面上读数不同。
-    """
+    # 把一条标签统计项解析成 (label, count, color)。
     if not isinstance(item, dict):
         return None
     label = str(item.get('label', '') or '').strip()
@@ -338,12 +259,7 @@ def parse_label_stat_item(item):
 
 
 def calculate_iou(box1, box2):
-    """
-    计算两个矩形的 IoU（交并比）
-    :param box1: 矩形 1 (x1, y1, x2, y2)
-    :param box2: 矩形 2 (x1, y1, x2, y2)
-    :return: IoU 值
-    """
+    # 计算两个矩形的 IoU（交并比）。
     x1 = max(box1[0], box2[0])
     y1 = max(box1[1], box2[1])
     x2 = min(box1[2], box2[2])

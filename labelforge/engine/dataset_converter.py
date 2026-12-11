@@ -1,19 +1,4 @@
-"""数据集转换与校验适配层（自研实现，零外部依赖）
-
-只依赖 Python 标准库：
-- 图片尺寸通过文件头解析（PNG/JPEG/GIF/BMP/WebP/TIFF），不解码整张图；
-- YOLO 的 data.yaml 只解析 names 与 train/val 路径，不引入 PyYAML；
-- COCO / LabelMe 用 json，Pascal VOC 用 xml.etree。
-
-设计约束（见 .superpowers/plans/2026-09-14-supervision-integration.md）：
-- 不依赖 Qt，可在无 GUI 环境下测试；
-- 默认不覆盖原始数据，输出目录非空时必须显式 overwrite；
-- 转换前完成校验，失败时不写出半成品；
-- 所有解析 / 写出异常统一转换为 DatasetToolError。
-
-早期版本中本模块依赖 supervision 作为可选依赖，但它把 scipy 一并拖入 exe，
-单文件包体积从 52MB 涨到 91MB。当前实现已完全自研，无任何外部依赖。
-"""
+# 数据集转换与校验，只依赖 Python 标准库。
 import json
 import os
 import re
@@ -30,7 +15,6 @@ OUTPUT_FORMATS = ("yolo", "coco", "voc", "labelme")
 #: COCO 标注文件名
 COCO_ANNOTATION_NAME = "coco_detection.json"
 
-#: 分块写出时的块大小，避免大图集长时间无进度回调
 _CHUNK_SIZE = 32
 
 #: 本自研实现版本
@@ -41,14 +25,11 @@ IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff")
 
 
 class DatasetToolError(Exception):
-    """数据集工具的应用层错误，消息可直接展示给用户。"""
+    pass
 
 
 class ValidationReport:
-    """数据集校验结果。
-
-    errors 非空表示不可转换；warnings 仅提示，不阻塞转换。
-    """
+    # 数据集校验结果。
 
     def __init__(self, image_count: int = 0, annotation_count: int = 0,
                  classes: Optional[List[str]] = None,
@@ -77,12 +58,7 @@ class ValidationReport:
 
 @dataclass
 class Detections:
-    """单张图的检测结果，坐标统一为像素空间的左上-右下角 (x1, y1, x2, y2)。
-
-    mask_points 与 class_id 等长：None 表示该框是纯矩形框，否则为多边形顶点
-    （像素坐标）。YOLO 分割行（8 个及以上归一化坐标）会解析成多边形，
-    保证转 LabelMe 时不静默降级成矩形。
-    """
+    # 单张图的检测结果，坐标统一为像素空间的左上-右下角 (x1, y1, x2, y2)。
 
     class_id: List[int] = field(default_factory=list)
     box_xyxy: List[Tuple[float, float, float, float]] = field(default_factory=list)
@@ -102,7 +78,7 @@ class Detections:
         return len(self.class_id)
 
     def type_of(self, index: int) -> str:
-        """第 index 个标注的形状类型；缺失时按 mask 推断。"""
+        # 第 index 个标注的形状类型；缺失时按 mask 推断。
         if index < len(self.shape_types) and self.shape_types[index]:
             return self.shape_types[index]
         masks = self.mask_points or []
@@ -130,7 +106,6 @@ class Detections:
 
     @property
     def mask(self):
-        """存在任一分割标注时返回多边形顶点列表，否则返回 None。"""
         if self.mask_points and any(p is not None for p in self.mask_points):
             return self.mask_points
         return None
@@ -142,12 +117,7 @@ class Detections:
 
 @dataclass
 class Dataset:
-    """一个已加载的数据集：类别表 + 图片路径 + 逐图标注 + 逐图尺寸。
-
-    ``output_names`` 用于「内存里的键」与「写出时的文件名」不一致的场合
-    （例如画布内合成的图没有源文件路径）。键 → 文件名（不含扩展名）；
-    缺省时取 ``image_paths`` 里的 basename。
-    """
+    # 一个已加载的数据集：类别表 + 图片路径 + 逐图标注 + 逐图尺寸。
 
     classes: List[str]
     image_paths: List[str]
@@ -159,24 +129,20 @@ class Dataset:
     source_of: Dict[str, Optional[str]] = field(default_factory=dict)
 
     def name_of(self, path: str) -> str:
-        """该条目写出时用的文件名（含扩展名）。"""
+        # 该条目写出时用的文件名（含扩展名）。
         named = self.output_names.get(path)
         if named:
             return named
         return os.path.basename(path)
 
     def source_path_of(self, path: str) -> Optional[str]:
-        """该条目对应的源图路径；没有源图时返回 None。"""
+        # 该条目对应的源图路径；没有源图时返回 None。
         if path in self.source_of:
             return self.source_of[path]
         return path if os.path.isfile(path) else None
 
     def size_of(self, path: str) -> Tuple[int, int]:
-        """返回 (width, height)。
-
-        缓存命中就用缓存（没有源文件的条目只能靠它）；未命中时才去读文件头，
-        读不出来就报错，避免静默写出错误坐标。
-        """
+        # 返回 (width, height)。
         size = self.image_sizes.get(path)
         if size:
             return size
@@ -232,7 +198,6 @@ def _webp_size(data: bytes) -> Optional[Tuple[int, int]]:
 
 
 def _jpeg_size(data: bytes) -> Optional[Tuple[int, int]]:
-    """扫描 JPEG SOF 段取尺寸；SOF 可能被大量量化表推后，未找到返回 None。"""
     if data[:2] != b"\xff\xd8":
         return None
     index, total = 2, len(data)
@@ -285,10 +250,7 @@ def _tiff_size(data: bytes) -> Optional[Tuple[int, int]]:
 
 
 def read_image_size(path: str) -> Optional[Tuple[int, int]]:
-    """读取图片宽高 (width, height)；无法识别返回 None。
-
-    JPEG 的 SOF 段可能被大段量化表推后，因此逐步扩大读取窗口重试。
-    """
+    # 读取图片宽高 (width, height)；无法识别返回 None。
     for limit in (4096, 65536, 1 << 20):
         try:
             with open(path, "rb") as fh:
@@ -321,7 +283,7 @@ def _strip_quotes(text: str) -> str:
 
 
 def _split_flow(text: str) -> List[str]:
-    """按逗号切分 flow 序列，跳过引号内的逗号。"""
+    # 按逗号切分 flow 序列，跳过引号内的逗号。
     parts, current, quote = [], "", None
     for char in text:
         if quote:
@@ -341,7 +303,7 @@ def _split_flow(text: str) -> List[str]:
 
 
 def _parse_flow_or_scalar(text: str) -> List[str]:
-    """把 flow 映射 / flow 列表 / 单个标量解析成字符串列表（保序）。"""
+    # 把 flow 映射 / flow 列表 / 单个标量解析成字符串列表（保序）。
     text = text.strip()
     if text.startswith("{") and text.endswith("}"):
         values: Dict[str, str] = {}
@@ -372,7 +334,7 @@ def _parse_flow_or_scalar(text: str) -> List[str]:
 
 
 def _parse_names(yaml_text: str) -> List[str]:
-    """解析 data.yaml 的 names，支持 flow 列表 / 块列表 / 数字键映射。"""
+    # 解析 data.yaml 的 names，支持 flow 列表 / 块列表 / 数字键映射。
     lines = yaml_text.splitlines()
     start = None
     for index, line in enumerate(lines):
@@ -413,7 +375,7 @@ def _parse_names(yaml_text: str) -> List[str]:
 
 
 def _parse_paths(yaml_text: str, key: str) -> List[str]:
-    """解析 data.yaml 里 train / val 等路径项，返回原始路径字符串列表。"""
+    # 解析 data.yaml 里 train / val 等路径项，返回原始路径字符串列表。
     lines = yaml_text.splitlines()
     start = None
     for index, line in enumerate(lines):
@@ -481,7 +443,7 @@ def _empty_detections() -> Detections:
 def _append_detection(det: "Detections", class_id, box_xyxy, *,
                       shape_type="rectangle", points=None, group_id=None,
                       mask=None, flags=None):
-    """统一追加一个标注，保证各并行列表长度一致。"""
+    # 统一追加一个标注，保证各并行列表长度一致。
     det.class_id.append(class_id)
     det.box_xyxy.append(box_xyxy)
     det.mask_points.append(mask)
@@ -492,7 +454,7 @@ def _append_detection(det: "Detections", class_id, box_xyxy, *,
 
 
 def _bounding_box(points) -> Tuple[float, float, float, float]:
-    """一组顶点的包围盒 (x1, y1, x2, y2)。"""
+    # 一组顶点的包围盒 (x1, y1, x2, y2)。
     xs = [float(point[0]) for point in points]
     ys = [float(point[1]) for point in points]
     return min(xs), min(ys), max(xs), max(ys)
@@ -538,14 +500,7 @@ def _read_yolo(images_dir: str, labels_dir: str, data_yaml_path: str,
 
 def _parse_yolo_labels(label_path: str, image_path: str,
                        dataset: Dataset, task: str = "auto") -> Detections:
-    """解析 YOLO 标注文件，按任务类型区分行格式：
-
-    - det/hbb: `cls cx cy w h` -> rectangle
-    - seg:     `cls x1 y1 x2 y2 ...`(>=3点) -> polygon
-    - obb:     `cls x0 y0 x1 y1 x2 y2 x3 y3`(恰好4点) -> rotation
-    - pose:    `cls cx cy w h (kx ky v)*` -> rectangle + point(按行分组)
-    - auto:    4列=框，>=8列偶数=多边形（历史行为，无法区分 obb/seg）
-    """
+    # 解析 YOLO 标注文件，按任务类型区分行格式。
     width, height = dataset.size_of(image_path)
     det = _empty_detections()
     with open(label_path, "r", encoding="utf-8", errors="replace") as fh:
@@ -593,8 +548,7 @@ def _yolo_polygon(det, class_id, coords, width, height):
 
 
 def _yolo_pose(det, class_id, coords, width, height, group_id):
-    """一行 pose = 一个矩形 + 若干关键点，共享 group_id；关键点类名不可逆，
-    统一用占位标签（导回 YOLO 仍按 group 聚合，语义不丢）。"""
+    # 一行 pose = 一个矩形 + 若干关键点，共享 group_id；关键点类名不可逆。
     cx, cy, bw, bh = coords[:4]
     _append_detection(det, class_id,
                       ((cx - bw / 2) * width, (cy - bh / 2) * height,
@@ -663,8 +617,6 @@ def _read_coco(images_dir: str, annotations_path: str,
 # ==========================================================================
 # XML 读取（纯标准库，不依赖 expat）
 #
-# 冻结环境没有打包 pyexpat，xml.etree.ElementTree.parse 会直接 ImportError。
-# 写出侧用 ET.Element + ElementTree.write 是纯 Python 序列化，不需要 expat；
 # 读取侧改用下面的极简解析器，节点表示为 (tag, text, children) 三元组。
 # 支持属性、自闭合标签、注释、CDATA、声明与标准实体引用，
 # 足够覆盖结构固定的 Pascal VOC 标注文件。
@@ -706,7 +658,7 @@ class _XMLCursor:
         return self._read_start_tag()
 
     def _skip_junk(self):
-        """跳过空白、注释、处理指令与 DOCTYPE 声明。"""
+        # 跳过空白、注释、处理指令与 DOCTYPE 声明。
         text = self.text
         while True:
             while self.pos < len(text) and text[self.pos] in " \t\r\n":
@@ -724,7 +676,7 @@ class _XMLCursor:
                 return
 
     def _read_start_tag(self):
-        """读取当前标签，返回 (tag, text, children)；遇到结束标签返回 None。"""
+        # 读取当前标签，返回 (tag, text, children)；遇到结束标签返回 None。
         text = self.text
         end = self._find_gt(self.pos, "标签")
         head = text[self.pos + 1:end]
@@ -740,7 +692,7 @@ class _XMLCursor:
         return tag, body, children
 
     def _read_body(self, tag: str):
-        """读取标签 tag 的正文，返回 (text, children)。"""
+        # 读取标签 tag 的正文，返回 (text, children)。
         text = self.text
         parts: List[str] = []
         children: List[Tuple[str, str, list]] = []
@@ -782,7 +734,7 @@ class _XMLCursor:
 
 
 def parse_xml_root(xml_text: str):
-    """把 XML 文本解析成 (tag, text, children) 树；无内容返回 None。"""
+    # 把 XML 文本解析成 (tag, text, children) 树；无内容返回 None。
     return _XMLCursor(xml_text).parse_root()
 
 
@@ -796,7 +748,7 @@ def _find_child(node, tag: str):
 
 
 def _child_text(node, tag: str) -> str:
-    """子元素文本，去首尾空白；不存在返回空串。"""
+    # 子元素文本，去首尾空白；不存在返回空串。
     child = _find_child(node, tag)
     return (child[1] if child is not None else "").strip()
 
@@ -875,7 +827,6 @@ def _read_labelme(images_dir: str, annotations_dir: str,
                         if os.path.splitext(name)[1].lower() == ".json")
     classes: List[str] = []
     class_index: Dict[str, int] = {}
-    # 每个 shape: (label, shape_type, points像素, polygon或None, bbox, group_id)
     rows = []
     for json_path in json_files:
         with open(json_path, "r", encoding="utf-8", errors="replace") as fh:
@@ -940,7 +891,6 @@ def _quote_yaml(value: str) -> str:
 
 
 def _num(value: float) -> str:
-    """像素坐标输出：整数不拖小数，否则保留两位。"""
     rounded = round(float(value), 2)
     if abs(rounded - round(rounded)) < 1e-9:
         return str(int(round(rounded)))
@@ -948,11 +898,7 @@ def _num(value: float) -> str:
 
 
 def _copy_image(dataset: Dataset, path: str, images_dir: str) -> None:
-    """把该条目的源图复制到输出目录，文件名用 ``dataset.name_of(path)``。
-
-    没有源图（内存里合成的图、或键只是占位符）时什么都不做——这类条目的
-    图片由调用方自己落盘，这里不该去复制一个不存在的路径。
-    """
+    # 把该条目的源图复制到输出目录，文件名用 ``dataset.name_of(path)``。
     source = dataset.source_path_of(path)
     if not source or not os.path.isfile(source):
         return
@@ -981,12 +927,7 @@ def _write_yolo(dataset: Dataset, layout: dict, first: bool,
 
 
 def _clamped_xyxy(x1, y1, x2, y2, width: int, height: int):
-    """把框钳到图像范围内；退化（宽或高不足 1px）时返回 None。
-
-    YOLO/COCO/VOC 三种格式都要这一步：标注可能来自推理（越界）或手绘
-    （退化尺寸），写出前必须钳住，否则归一化坐标会超过 1、COCO 的 bbox
-    会落到图外、VOC 的 xmax 会大于图片宽度。
-    """
+    # 把框钳到图像范围内；退化（宽或高不足 1px）时返回 None。
     if not width or not height:
         return None
     left = max(0.0, min(float(x1), float(width)))
@@ -999,7 +940,7 @@ def _clamped_xyxy(x1, y1, x2, y2, width: int, height: int):
 
 
 def _yolo_lines_for(det: "Detections", task: str, width: int, height: int) -> List[str]:
-    """按任务类型把一张图的标注渲染成 YOLO 文本行，只输出与任务匹配的形状。"""
+    # 按任务类型把一张图的标注渲染成 YOLO 文本行，只输出与任务匹配的形状。
     from .shape_io import yolo_obb_line, yolo_seg_line, yolo_pose_line
     lines: List[str] = []
     if task == "pose":
@@ -1189,12 +1130,7 @@ def _write_labelme(dataset: Dataset, layout: dict) -> None:
 def _write_chunk(chunk: "Dataset", output_format: str, layout: dict,
                  first: bool, task: str = "det",
                  is_interrupted: Optional[Callable] = None) -> None:
-    """按格式写出一个分块。
-
-    COCO 的标注是单个 json，只能整体写出、无法分块；调用方应在只传
-    一个分块时用它。``layout["annotations"]`` 对 coco 是文件路径、对
-    yolo/voc/labelme 是目录，这里按格式区分，不能一律当目录用。
-    """
+    # 按格式写出一个分块。
     if output_format == "yolo":
         _write_yolo(chunk, layout, first, task)
     elif output_format == "voc":
@@ -1208,7 +1144,7 @@ def _write_chunk(chunk: "Dataset", output_format: str, layout: dict,
 
 
 def _slice_dataset(dataset: Dataset, paths: List[str]) -> Dataset:
-    """取子集，保持写出可分块（COCO 例外，标注是单个 json）。"""
+    # 取子集，保持写出可分块（COCO 例外，标注是单个 json）。
     return Dataset(
         classes=list(dataset.classes),
         image_paths=list(paths),
@@ -1217,7 +1153,6 @@ def _slice_dataset(dataset: Dataset, paths: List[str]) -> Dataset:
         image_sizes={path: dataset.image_sizes[path]
                      for path in paths if path in dataset.image_sizes},
         # 两个名字/来源映射必须一起带过来：丢了它们，写出层会退回到
-        # 「拿键当文件名」，导出的文件就变成 `a#0.txt` 这种。
         output_names={path: dataset.output_names[path]
                       for path in paths if path in dataset.output_names},
         source_of={path: dataset.source_of[path]
@@ -1233,12 +1168,7 @@ def load_dataset(input_format: str, images_dir: str, annotations_path: str,
                  data_yaml_path: Optional[str] = None,
                  task: str = "auto",
                  on_progress: Optional[Callable] = None) -> Dataset:
-    """按指定格式加载数据集，返回 Dataset。
-
-    annotations_path 对 yolo/voc/labelme 是目录，对 coco 是 json 文件。
-    task 决定 YOLO 标注行的解析方式（det/seg/obb/pose/auto）。
-    on_progress(cur, total) 每处理一张图回调一次（转换弹窗的进度条数据源）。
-    """
+    # 按指定格式加载数据集，返回 Dataset。
     fmt = (input_format or "").strip().lower()
     if fmt not in INPUT_FORMATS:
         raise DatasetToolError(f"不支持的输入格式：{input_format}")
@@ -1274,12 +1204,7 @@ _TASK_SHAPE = {
 
 def validate_dataset(dataset, task: str = "auto",
                      on_progress: Optional[Callable] = None) -> ValidationReport:
-    """检查数据集的图片、标注、类别一致性。
-
-    task 为 seg/obb/pose 时，额外统计与任务不匹配、转 YOLO 会被跳过的标注，
-    并按形状类型给出明细提示（避免多类型混标时静默丢框）。
-    on_progress(cur, total) 逐图回调（转换收尾自动校验的进度数据源）。
-    """
+    # 检查数据集的图片、标注、类别一致性。
     classes = list(getattr(dataset, "classes", []) or [])
     image_paths = list(getattr(dataset, "image_paths", []) or [])
     annotations = dict(getattr(dataset, "annotations", {}) or {})
@@ -1380,7 +1305,7 @@ def _prepare_output_dir(output_dir: str, overwrite: bool) -> str:
 
 
 def output_layout(output_format: str, output_dir: str) -> dict:
-    """返回指定输出格式的目录结构，便于 UI 提示与测试断言。"""
+    # 返回指定输出格式的目录结构，便于 UI 提示与测试断言。
     fmt = (output_format or "").strip().lower()
     output_dir = os.path.abspath(output_dir) if output_dir else ""
     if fmt == "yolo":
@@ -1413,11 +1338,7 @@ def convert_dataset(dataset, output_format: str, output_dir: str,
                     on_progress: Optional[Callable] = None,
                     is_interrupted: Optional[Callable] = None,
                     task: str = "det") -> dict:
-    """把已加载的数据集写出为目标格式。
-
-    返回 {"output_dir", "format", "layout", "image_count", "annotation_count",
-    "cancelled"}。取消或失败时不会保留半成品目录。
-    """
+    # 把已加载的数据集写出为目标格式。
     fmt = (output_format or "").strip().lower()
     if fmt not in OUTPUT_FORMATS:
         raise DatasetToolError(f"不支持的输出格式：{output_format}")
@@ -1485,11 +1406,7 @@ def convert_paths(input_format: str, images_dir: str, annotations_path: str,
                   on_progress: Optional[Callable] = None,
                   is_interrupted: Optional[Callable] = None,
                   task: str = "auto") -> dict:
-    """加载 + 校验 + 转换的一站式入口，供 UI 在后台线程调用。
-
-    task 同时决定 YOLO 输入的解析方式与 YOLO 输出的行格式；
-    输入为 auto（非 YOLO 时的默认）时输出退化为 det。
-    """
+    # 加载 + 校验 + 转换的一站式入口，供 UI 在后台线程调用。
     # 读/写/校验三阶段各遍历同一批 N 张图。把三段进度折算成 0→3N 的
     # 单条连续进度：不折算的话进度条会三次 0→100% 反复横跳，且阶段
     # 衔接处停在 100% 空转。
@@ -1523,4 +1440,4 @@ def convert_paths(input_format: str, images_dir: str, annotations_path: str,
 
 
 class _Cancelled(Exception):
-    """内部信号：用户取消。"""
+    pass

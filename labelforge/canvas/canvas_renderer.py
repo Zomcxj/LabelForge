@@ -1,6 +1,4 @@
-"""
-Canvas 绘制混入 - 负责所有绘制逻辑（背景、贴图、检测框、临时框、网格）
-"""
+# Canvas 绘制混入 - 负责所有绘制逻辑（背景、贴图、检测框、临时框、网格）。
 import math
 
 from PySide6.QtGui import (
@@ -18,31 +16,21 @@ from ..engine.paste_item import as_paste_item
 from ..ui.theme import ThemeManager
 
 class CanvasRendererMixin:
-    """Canvas 绘制混入类 - paintEvent 及所有 _draw_* 方法"""
+    # Canvas 绘制混入类 - paintEvent 及所有 _draw_* 方法。
 
     # 画布上给窗口标 `r1c1` 的可见格子数上限。超过就只画框不标号：逐格
     # drawText 比 drawRect 贵得多，大图+小窗（上万格）时会把重绘拖慢。
     _SCOPE_GRID_LABEL_LIMIT = 300
 
     def paintEvent(self, event):
-        """绘制事件
-
-        paintEvent 内未捕获的异常会让 Qt 直接终止进程（0xC0000409，无
-        traceback），因此整段绘制都包在异常保护内：失败只降级为一条日志和
-        一个错误提示，应用继续运行。
-        """
+        # 绘制事件。
         try:
             self._paint_scene(event)
         except Exception as exc:
             self._report_paint_failure(exc)
 
     def _paint_scene(self, event):
-        """实际绘制流程；异常由 paintEvent 捕获处理。
-
-        每个 QPainter 都必须用 finally 收尾：异常时 traceback 会持有本帧，
-        未 end() 的 painter 会一直存活到 except 块结束，届时 Qt 在
-        render() 上下文里析构它会直接段错误（exit 139），而不是抛异常。
-        """
+        # 实际绘制流程；异常由 paintEvent 捕获处理。
         # 所有切图路径最终都会重绘，亮度/对比度在此单点重新套用
         self.apply_display_adjustments()
 
@@ -75,16 +63,13 @@ class CanvasRendererMixin:
                 self._draw_grid(sp, background_rect)
 
             # 滑窗网格直接叠在主画布上（没有单独的小预览窗）。画在区域之前、
-            # 缩小框之前：网格是「范围参照」，不该盖住标注框。
             if background_rect and self._show_scope_grid():
                 self._draw_scope_grid(sp, background_rect)
 
             sp.setOpacity(self.shape_opacity)
 
-            # 区域分两趟画，检测框夹在中间（未锁区域在「最上层」、
-            # 锁定的在「最底层」）：
             #   锁定的区域  → 检测框 → 贴图项 → 未锁定的区域
-            # 这样未锁区域压住框、锁定的被框压住，与点击优先级一一对应
+            # 由此未锁区域压住框、锁定的被框压住，与点击优先级一一对应
             # （见 `canvas_menu._region_at()` 跳过锁定的区域）。
             if background_rect and self._show_regions():
                 self._draw_regions(sp, background_rect, locked_only=True)
@@ -133,11 +118,7 @@ class CanvasRendererMixin:
                     painter.end()
 
     def _report_paint_failure(self, exc):
-        """绘制失败时的降级处理：记日志，绝不再抛异常。
-
-        这里刻意不新建 QPainter：本方法可能在 render() 的上下文里被调用，
-        此时再往 widget 上开 painter 会段错误。失败就只留日志。
-        """
+        # 绘制失败时的降级处理：记日志，不再抛出异常。
         try:
             from ..core.exception_hook import _write_log
             _write_log(f"画布绘制失败，已跳过本帧: {type(exc).__name__}: {exc}")
@@ -145,7 +126,7 @@ class CanvasRendererMixin:
             pass
 
     def _draw_background(self, painter, background_rect):
-        """绘制背景图"""
+        # 绘制背景图。
         painter.drawPixmap(
             int(background_rect.left()),
             int(background_rect.top()),
@@ -155,7 +136,7 @@ class CanvasRendererMixin:
         )
 
     def _draw_grid(self, painter, background_rect):
-        """绘制网格参考线"""
+        # 绘制网格参考线。
         if not self._editor.show_grid_checkbox.isChecked():
             return
 
@@ -194,27 +175,13 @@ class CanvasRendererMixin:
             y += scaled_spacing
 
     def _show_scope_grid(self):
-        """是否在主画布上画滑窗网格。
-
-        条件：范围面板开着且当前选的是「滑窗」。滑窗和区域的内容各自
-        直接显示在画布上，所以切到区域时网格就该消失，只剩区域框；
-        关掉面板则两者都不显示（它只是调参时的参照）。
-        """
         if not getattr(self._editor, '_scope_panel_open', False):
             return False
         from ..engine.inference_scope import MODE_WINDOW
         return getattr(self._editor, '_scope_mode', None) == MODE_WINDOW
 
     def _draw_scope_grid(self, painter, background_rect):
-        """把滑窗的窗口网格画在主画布上（换算到背景图坐标）。
-
-        每个窗口的左下角标出行列号 `r1c1`，与数据增强预览里标的号
-        同源同格式，所以这里用 `iter_windows_with_index()` 而不是自己排行列。
-
-        窗口起点复用引擎的窗口数学，与「每张图 X × Y = N 个窗口」的文字
-        同源，画的格子就是要跑的窗口。参数非法时整体不绘制，而不是只画
-        一部分——画出的格子与实际会跑的窗口必须一致。
-        """
+        # 把滑窗的窗口网格画在主画布上（换算到背景图坐标）。
         spec = getattr(self._editor, '_scope_window_spec', None)
         if not spec:
             return
@@ -235,7 +202,6 @@ class CanvasRendererMixin:
         painter.setPen(pen)
         painter.setBrush(Qt.NoBrush)
         # 窗口上万时逐格标字会把重绘拖垮，所以先按视口过滤出要画的格子，
-        # 再决定字要不要标（格子太小/太多时只画框，不标号）。
         visible = QRectF(self.rect())
         to_draw = []
         for (x, y, w, h, r, c) in windows:
@@ -250,8 +216,7 @@ class CanvasRendererMixin:
             to_draw.append((rect, r, c))
             painter.drawRect(rect)
 
-        # 标号门槛与数据增强预览一致（那边是 44x30 才标）：格子太小标了也
-        # 看不清，只会糊成一片。另外总的可见格子太多时也不标，避免重绘变慢。
+        # 标号门槛与数据增强预览一致（该处为 44x30 才标注）：格子过小时标注后也
         if len(to_draw) <= self._SCOPE_GRID_LABEL_LIMIT:
             font = QFont(painter.font())
             font.setPointSizeF(max(7.0, font.pointSizeF() - 1))
@@ -265,11 +230,7 @@ class CanvasRendererMixin:
         painter.restore()
 
     def _scope_grid_reference_size(self):
-        """窗口网格按哪个尺寸切：当前背景图的原始像素尺寸。
-
-        用原来的图像尺寸而不是画布尺寸：窗口是原图上的裁剪范围，按画布
-        （已缩放）算会让格子数目与真实要跑的窗口数对不上。
-        """
+        # 窗口网格按哪个尺寸切：当前背景图的原始像素尺寸。
         pixmap = getattr(self._editor, 'current_background', None)
         if pixmap is not None and not pixmap.isNull():
             return pixmap.width(), pixmap.height()
@@ -279,48 +240,26 @@ class CanvasRendererMixin:
         return 0, 0
 
     def _is_paste_mode(self):
-        """区域仅在贴图模式显示/编辑。"""
+        # 区域仅在贴图模式显示/编辑。
         return (getattr(self._editor, 'edit_mode', 'paste') == 'paste'
                 and not getattr(self._editor, '_is_delete_view', False))
 
     def _region_draw_visible(self):
-        """临时区域框是否该画：贴图模式，或区域绘制态中（含面板开着时）。
-
-        面板开着时在标注模式画区域也要可见，否则无法确认绘制位置。
-        只影响「画不画临时框」，不改交互。
-        """
         return (self._is_paste_mode() or bool(
             getattr(self, 'is_drawing_region', False)
             or getattr(self, 'is_drawing_region_polygon', False))
             or bool(getattr(self._editor, '_image_tools_active', False)))
 
     def _show_regions(self):
-        """是否画区域轮廓：贴图模式，或推理范围选了区域。
-
-        推理用区域时要在标注模式也显示范围，否则无法判断框为什么只出现在
-        某块地方。编辑仍然只在贴图模式（`_is_paste_mode()` 不动，免得影响
-        贴图交互）。
-        """
         return (self._is_paste_mode() or bool(
             getattr(self._editor, '_show_scope_regions', False))
             or bool(getattr(self._editor, '_image_tools_active', False)))
 
     def _hide_detection_boxes(self):
-        """图像编辑期间是否该把标注框藏起来。
-
-        进入图像编辑就藏：处理链会改像素，标注框的坐标随之失效，画出来也是
-        错位的。编辑态下不画框，要核对标注时请先关掉图像编辑面板。
-        """
         return bool(getattr(self._editor, '_image_tools_active', False))
 
     def _draw_regions(self, painter, background_rect, locked_only=None):
-        """绘制语义区域，支持矩形与多边形。
-
-        `locked_only`：`True` 只画已锁定的、`False` 只画未锁定的、
-        `None` 两趟都画（老调用方/测试用）。分两趟是为了让锁定的区域落在
-        检测框之下、未锁定的压在其上——层级要和点击优先级一致，否则「看着
-        在上面、点下去却是别的框」。
-        """
+        # 绘制语义区域，支持矩形与多边形。
         regions = self._active_regions()
         if not regions:
             return
@@ -356,7 +295,7 @@ class CanvasRendererMixin:
         painter.restore()
 
     def _draw_region_polygon(self, painter, region, background_rect, color, is_selected):
-        """绘制多边形区域；选中时显示顶点圆点手柄。"""
+        # 绘制多边形区域；选中时显示顶点圆点手柄。
         from ..core.config import REGION_CONFIG
         from PySide6.QtGui import QPainterPath
         pts = self._image_to_canvas_points(region['points'], background_rect)
@@ -378,20 +317,7 @@ class CanvasRendererMixin:
                 painter.drawEllipse(p, radius, radius)
 
     def _draw_region_handles(self, painter, x, y, w, h, color):
-        """区域缩放手柄：只画四角，与检测框完全同一套画法。
-
-        手柄与检测框完全同一套画法，与 `_draw_box_handles()` 一样的两态：
-
-        - 悬停：白色正方形（`hover_region_handle` 命中的那一个）
-        - 常态：白色底圆减去区域内部，再叠一个区域色的实心圆
-
-        只画四个角：检测框 `_draw_box_handles()` 的 `corners` 就是四个角，
-        边中点一个都不画——这是逐像素核对过的，不是推断。四边中点虽然仍能
-        抓（`_region_handle_at()` 认八处），但不画，与检测框保持一致。
-
-        半径用 `_region_handle_draw_size()`：与命中判定同一套随缩放放大的
-        口径，保证「看到的圆」就是「抓得到的圆」。
-        """
+        # 区域缩放手柄：只画四角，与检测框完全同一套画法。
         from PySide6.QtGui import QPainterPath
         size = self._region_handle_draw_size()
         radius = size / 2
@@ -430,12 +356,7 @@ class CanvasRendererMixin:
         painter.restore()
 
     def _region_handle_draw_size(self):
-        """手柄的绘制边长（画布像素）。
-
-        真源在 `canvas_menu._region_handle_size()`（与命中判定同一个类，避免
-        两处各算一遍）。这里转调；万一那个 mixin 不在（早期测试用的精简
-        Canvas），退回「检测框 + REGION_HANDLE_EXTRA」的同一口径。
-        """
+        # 手柄的绘制边长（画布像素）。
         shared = getattr(self, '_region_handle_size', None)
         if callable(shared):
             return shared()
@@ -443,7 +364,7 @@ class CanvasRendererMixin:
         return DETECTION_BOX_CONFIG['resize_handle_size'] + REGION_HANDLE_EXTRA
 
     def _draw_crop_overlay(self, painter, background_rect):
-        """裁剪素材时的取景框：框内提亮，边框上画八个可拖的手柄。"""
+        # 裁剪素材时的取景框：框内提亮，边框上画八个可拖的手柄。
         rect = getattr(self, '_crop_rect', None)
         if background_rect is None or rect is None or rect.isEmpty():
             return
@@ -476,7 +397,7 @@ class CanvasRendererMixin:
         painter.restore()
 
     def _draw_paste_items(self, painter, background_rect):
-        """绘制所有贴图；旋转过的绕中心画，其余按外接框直接画。"""
+        # 绘制所有贴图；旋转过的绕中心画，其余按外接框直接画。
         for i, entry in enumerate(self._editor.canvas_items):
             item = as_paste_item(entry)
             x, y, w, h = item.rect_tuple()
@@ -504,7 +425,7 @@ class CanvasRendererMixin:
 
     def _draw_transformed_paste(self, painter, pixmap, item_rect, item,
                                 is_selected, is_pressed):
-        """绘制贴图本体：绕贴图中心旋转。"""
+        # 绘制贴图本体：绕贴图中心旋转。
         painter.save()
         painter.translate(item_rect.center())
         painter.rotate(item.angle)
@@ -519,7 +440,7 @@ class CanvasRendererMixin:
 
     def _draw_paste_frame(self, painter, label, item_rect, is_selected,
                           is_pressed, angle=0.0):
-        """贴图边框：无角度画矩形，有角度画旋转后的四边形。"""
+        # 贴图边框：无角度画矩形，有角度画旋转后的四边形。
         label_color = QColor(self._editor.get_label_color(label))
         border = (QColor(255, 255, 255)
                   if (is_selected or is_pressed) else label_color)
@@ -536,7 +457,7 @@ class CanvasRendererMixin:
 
     @staticmethod
     def _rotated_screen_corners(item_rect, angle):
-        """屏幕矩形绕自身中心旋转后的四角。"""
+        # 屏幕矩形绕自身中心旋转后的四角。
         center = item_rect.center()
         rad = math.radians(angle)
         cos_a, sin_a = math.cos(rad), math.sin(rad)
@@ -552,7 +473,7 @@ class CanvasRendererMixin:
 
     def _draw_paste_extras(self, painter, label, item_rect, is_selected,
                            item_index=0, angle=0.0):
-        """缩放柄（选中时）与类别标签；有角度时标签后面带上角度。"""
+        # 缩放柄（选中时）与类别标签；有角度时标签后面带上角度。
         if is_selected:
             label_color = QColor(self._editor.get_label_color(label))
             hovered = (self.hover_resize_target == 'item'
@@ -570,13 +491,7 @@ class CanvasRendererMixin:
         return QPen(border_color, pen_width)
 
     def _get_region_border_pen(self, color, is_selected):
-        """区域边框笔：复用检测框那把尺子，整体 +1。
-
-        边框粗细只比检测框参数 +1，所以这里不自己定粗细，
-        而是拿 `BOX_BORDER_CONFIG['width']` 加 1，再套上
-        与 `_get_box_border_pen()` 同一套「选中 ×1.5、夹在 1..4」的规则。
-        两边算法一致，检测框改粗细时区域自动跟随。
-        """
+        # 区域边框笔：复用检测框那把尺子，整体 +1。
         from ..core.config import BOX_BORDER_CONFIG, REGION_BORDER_EXTRA
         base = (max(1, min(4, float(BOX_BORDER_CONFIG['width'])))
                 + REGION_BORDER_EXTRA)
@@ -585,7 +500,7 @@ class CanvasRendererMixin:
         return QPen(color, pen_width)
 
     def _draw_single_paste_item(self, painter, pixmap, item_rect, label, is_selected, is_pressed_label, item_index=0):
-        """绘制单个贴图：边框、本体、缩放柄与类别标签（保持既有绘制顺序）。"""
+        # 绘制单个贴图：边框、本体、缩放柄与类别标签（保持既有绘制顺序）。
         self._draw_paste_frame(painter, label, item_rect, is_selected,
                                is_pressed_label)
         self._draw_paste_with_overlay(
@@ -595,16 +510,7 @@ class CanvasRendererMixin:
                                 item_index)
 
     def _draw_paste_with_overlay(self, painter, pixmap, item_rect, label, fill_alpha):
-        """绘制带标签色透明覆盖层的贴图。
-
-        shape_opacity == 1.0（默认）时直接「图 → 色层」两步 SourceOver：
-        over 运算满足结合律，与旧「临时 QPixmap 里合成再 blit」逐像素一致，
-        但省掉每帧每图一次 QPixmap 分配。
-
-        shape_opacity != 1 时不能直接画：外层衰减会分别作用于图与色层，
-        与旧「先全强度合成、再整体衰减」语义不同——保留旧合成路径，
-        像素完全不变。
-        """
+        # 绘制带标签色透明覆盖层的贴图。
         w = int(item_rect.width())
         h = int(item_rect.height())
         if getattr(self, 'shape_opacity', 1.0) != 1.0:
@@ -628,7 +534,7 @@ class CanvasRendererMixin:
         painter.fillRect(int(item_rect.left()), int(item_rect.top()), w, h, overlay_color)
 
     def _draw_resize_handle(self, painter, item_rect, stroke_color, fill_color, is_hovered=False):
-        """绘制右下角缩放手柄；悬停时显示白色正方形命中范围。"""
+        # 绘制右下角缩放手柄；悬停时显示白色正方形命中范围。
         size = PASTE_ITEM_CONFIG['handle_size']
         radius = size / 2
         br_handle = item_rect.bottomRight()
@@ -656,7 +562,7 @@ class CanvasRendererMixin:
 
     @staticmethod
     def _draw_label_above_rect(painter, x, y, label, bg_color, font_size=None, position='outside'):
-        """在矩形上方或内侧绘制标签（背景 + 文字）"""
+        # 在矩形上方或内侧绘制标签（背景 + 文字）。
         painter.save()
         font = painter.font()
         if font_size is not None:
@@ -677,7 +583,6 @@ class CanvasRendererMixin:
 
     def _draw_paste_label(self, painter, x, y, label, is_selected,
                           item_index=0, angle=0.0):
-        """绘制贴图标签；旋转过的贴图在名字后带「NN°」。"""
         if not self._editor.show_paste_names_checkbox.isChecked():
             return
         if abs(angle) > 1e-9:
@@ -690,16 +595,11 @@ class CanvasRendererMixin:
         self._draw_label_above_rect(painter, x, y, label, bg_color)
 
     def _box_visible(self, box):
-        """框是否通过任务/分组筛选（未启用筛选则全部可见）。"""
         from ..core.utils import box_visible
         return box_visible(self._editor, box)
 
     def _draw_detection_boxes(self, painter, background_rect):
-        """绘制所有检测框（关键点最后画，保证叠在同组框之上）。
-
-        关键点分两遍：先画所有圆点，再画所有标签。否则后一个点的标签色块
-        会盖住前一个点的圆点（标签块是不透明填充）。
-        """
+        # 绘制所有检测框（关键点最后画，保证叠在同组框之上）。
         points = []
         for i, box in enumerate(self._editor.detection_boxes):
             if not self._box_visible(box):
@@ -768,7 +668,6 @@ class CanvasRendererMixin:
         )
 
     def _is_pressed_label(self, box):
-        """检查检测框是否是当前按下的标签名（统计模式按住）。"""
         if not hasattr(self._editor, 'pressed_label') or self._editor.pressed_label is None:
             return False
         return box.get('label') == self._editor.pressed_label
@@ -776,7 +675,7 @@ class CanvasRendererMixin:
     def _draw_single_detection_box(self, painter, x, y, width, height, label,
                                     is_selected, is_pressed_label, group_id=None,
                                     score=None):
-        """绘制单个检测框"""
+        # 绘制单个检测框。
         label_color_hex = self._editor.get_label_color(label)
         lr = int(label_color_hex[1:3], 16)
         lg = int(label_color_hex[3:5], 16)
@@ -813,19 +712,11 @@ class CanvasRendererMixin:
             self._draw_box_handles(painter, x, y, width, height, handle_stroke, handle_fill)
 
     def _show_scores(self):
-        """「显示置信度」开关状态；没有该复选框时按不显示处理。"""
         cb = getattr(self._editor, 'show_scores_checkbox', None)
         return bool(cb is not None and cb.isChecked())
 
     def _draw_box_label(self, painter, x, y, label, bg_color):
-        """绘制检测框标签。
-
-        字号只跟设置里的「类别名字号」走，不做缩放反向补偿——补偿系数
-        经适配缩放间接依赖原图尺寸（大图适配后字号被放大、小图被压小），
-        与导出视频的口径（字号只由设置字号与画面高度决定，见
-        video_render.label_font_pixels）不一致。这里不考虑图片原尺寸：
-        缩放时文字保持屏幕上的大小，与框的相对大小随缩放变化。
-        """
+        # 绘制检测框标签。
         base = DETECTION_BOX_CONFIG.get('label_font_size', 9)
         font_size = max(5, min(15, int(round(base))))
         position = DETECTION_BOX_CONFIG.get('label_position', 'outside')
@@ -834,7 +725,7 @@ class CanvasRendererMixin:
         self._draw_label_above_rect(painter, x, y, label, bg_color, font_size, position)
 
     def _draw_box_handles(self, painter, x, y, width, height, stroke_color, fill_color):
-        """绘制检测框四个角的调整手柄；悬停时显示白色正方形命中范围。"""
+        # 绘制检测框四个角的调整手柄；悬停时显示白色正方形命中范围。
         size = DETECTION_BOX_CONFIG['resize_handle_size']
         radius = size / 2
         corners = (
@@ -871,7 +762,7 @@ class CanvasRendererMixin:
         painter.restore()
 
     def _draw_temp_box(self, painter):
-        """绘制临时检测框（正在绘制中）"""
+        # 绘制临时检测框（正在绘制中）。
         if self.temp_draw_box is not None and self.draw_start_pos is not None:
             crosshair = CROSSHAIR_CONFIG.get('color', '#00FF80')
             pen = QPen(QColor(crosshair), 2, Qt.DashLine)
@@ -926,11 +817,7 @@ class CanvasRendererMixin:
             painter.restore()
 
     def _draw_rotation_handle(self, painter, box, background_rect):
-        """旋转手柄与角度都画在矩形中心。
-
-        手柄放中心是为了「捏住就往哪边转」的直觉，也与拖拽时的旋转中心
-        （`rotation_center`）重合；类别与置信度仍留在左上角。
-        """
+        # 旋转手柄与角度都画在矩形中心。
         from ..engine.shape_io import rotation_center
         points = box.get("points") or []
         if len(points) != 4:
@@ -951,7 +838,7 @@ class CanvasRendererMixin:
         self._draw_rotation_angle(painter, box, cx, cy, radius)
 
     def _draw_rotation_angle(self, painter, box, cx, cy, radius):
-        """角度文字画在手柄右侧，底色调与类别标签一致。"""
+        # 角度文字画在手柄右侧，底色调与类别标签一致。
         from ..engine.shape_io import rotation_angle_degrees
         angle = rotation_angle_degrees(box.get("points") or [])
         if angle >= 359.5:
@@ -1051,12 +938,11 @@ class CanvasRendererMixin:
 
 
     def _draw_temp_region_box(self, painter):
-        """绘制中的矩形区域预览（青色虚线，与区域颜色一致）。"""
+        # 绘制中的矩形区域预览（青色虚线，与区域颜色一致）。
         if self.temp_draw_box is None or self.draw_start_pos is None:
             return
         from ..core.config import REGION_CONFIG
         color = QColor(REGION_CONFIG['border_color'])
-        # 绘制中的预览不是「选中」态，走与区域边框同一把尺子（检测框 +1）
         pen = self._get_region_border_pen(color, False)
         pen.setStyle(Qt.DashLine)
         pen.setDashPattern(REGION_CONFIG['dash_pattern'])
@@ -1064,7 +950,7 @@ class CanvasRendererMixin:
         painter.drawRect(self.temp_draw_box)
 
     def _draw_temp_region_polygon(self, painter, background_rect):
-        """绘制中的多边形区域预览（青色虚线）。"""
+        # 绘制中的多边形区域预览（青色虚线）。
         if not background_rect or not getattr(self, 'temp_region_points', None):
             return
         from PySide6.QtGui import QPainterPath
@@ -1087,7 +973,7 @@ class CanvasRendererMixin:
             painter.drawEllipse(p, 3, 3)
 
     def _draw_crosshair(self, painter):
-        """绘制标注模式的鼠标十字虚线。"""
+        # 绘制标注模式的鼠标十字虚线。
         color = QColor(CROSSHAIR_CONFIG.get('color', '#00FF80'))
         color.setAlpha(CROSSHAIR_CONFIG.get('alpha', 160))
         cross_pen = QPen(color, CROSSHAIR_CONFIG.get('width', 1), Qt.DashLine)
@@ -1110,7 +996,6 @@ class CanvasRendererMixin:
             return
 
         src_size = max(1, int(size / zoom))
-        # 取样窗口始终以光标为中心；越界不夹紧，否则放大内容会偏离光标
         src_x = int(self.mouse_pos.x()) - src_size // 2
         src_y = int(self.mouse_pos.y()) - src_size // 2
 
@@ -1161,18 +1046,14 @@ class CanvasRendererMixin:
     # ---------- 画布显示（亮度/对比度）----------
 
     def apply_brightness_contrast(self, brightness, contrast):
-        """滑块入口：更新参数并立刻套用到当前图。"""
+        # 滑块入口：更新参数并立刻套用到当前图。
         self._brightness = brightness
         self._contrast = contrast
         self.apply_display_adjustments()
         self.update()
 
     def _resolve_adjust_source(self):
-        """找出本轮调整的源图（未套用亮度/对比度的那张）。
-
-        切图时 current_background 会被直接换成新图，这里用身份比较识别：
-        当前图只要不是本方法上一次产出的结果，就说明换图了。
-        """
+        # 找出本轮调整的源图（未套用亮度/对比度的那张）。
         current = getattr(self._editor, 'current_background', None)
         if current is None:
             return None
@@ -1181,7 +1062,7 @@ class CanvasRendererMixin:
         return current
 
     def _render_adjusted_background(self, source, brightness, contrast):
-        """按亮度/对比度生成新图；中性参数直接返回源图。"""
+        # 按亮度/对比度生成新图；中性参数直接返回源图。
         b_factor = brightness / 50.0
         c_factor = contrast / 50.0
         if b_factor == 1.0 and c_factor == 1.0:
@@ -1197,12 +1078,7 @@ class CanvasRendererMixin:
         return QPixmap.fromImage(img)
 
     def apply_display_adjustments(self):
-        """让当前图片带上当前的亮度/对比度。
-
-        由 paintEvent 每次调用，所以切图后会自动重新套用，滑块值本身不重置。
-        按「源图身份 + 参数」跳过重复计算，避免鼠标移动重绘时反复跑像素处理。
-        调整失败时退化为不调整，绝不让绘制路径抛异常。
-        """
+        # 让当前图片带上当前的亮度/对比度。
         if getattr(self, '_editor', None) is None:
             return
         brightness = getattr(self, '_brightness', 50)

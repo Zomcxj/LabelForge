@@ -1,4 +1,4 @@
-"""主窗口的记忆记录行为。"""
+# 主窗口的记忆记录行为。
 
 import os
 from datetime import datetime
@@ -10,7 +10,7 @@ from ..i18n import t as tr
 
 class MemoryRecordMixin:
     def _connect_manager_signals(self):
-        """连接管理器信号 → 编辑器 UI 刷新（需在 init_ui 之后调用）"""
+        # 连接管理器信号 → 编辑器 UI 刷新（需在 init_ui 之后调用）。
         self.label_manager.data_changed.connect(self.canvas.update)
         self.label_manager.label_list_changed.connect(self.update_label_list)
         self.save_manager.save_completed.connect(self._on_save_completed)
@@ -18,12 +18,7 @@ class MemoryRecordMixin:
         self._is_delete_view = False
 
     def _build_bg_label_stats_snapshot(self):
-        """生成背景标签统计快照，供记忆记录与统计窗口恢复使用。
-
-        扫描刚跑完、数据集没变、之后也没有改动时，直接用现成的缓存；
-        只有缓存不可信时才整盘重扫。重扫要解析一遍所有 JSON，
-        不能每次切数据集都做。
-        """
+        # 生成背景标签统计快照，供记忆记录与统计窗口恢复使用。
         cached = getattr(self, '_cached_bg_label_stats', None) or []
         current_path = getattr(self, '_memory_background_path', '') or ''
         cache_path = getattr(self, '_cached_bg_label_stats_path', '') or ''
@@ -77,7 +72,7 @@ class MemoryRecordMixin:
         return stats
 
     def _save_memory_record_on_close(self):
-        """关闭时保存当前素材来源路径组合。"""
+        # 关闭时保存当前素材来源路径组合。
         from ...core import config_manager
 
         bg_stats = self._build_bg_label_stats_snapshot()
@@ -103,13 +98,13 @@ class MemoryRecordMixin:
         self._save_label_cache_slots()
 
     def load_memory_record(self, record):
-        """用记忆记录替换当前打开的背景图、贴图和标签来源。"""
+        # 用记忆记录替换当前打开的背景图、贴图和标签来源。
         # 记忆弹窗关闭后直接等待加载完成，不再在画布上显示加载动画。
         QApplication.processEvents()
         self._load_memory_record_now(record)
 
     def _load_memory_record_now(self, record):
-        """实际加载记忆记录。"""
+        # 实际加载记忆记录。
         if hasattr(self, '_save_memory_record_on_close'):
             self._save_memory_record_on_close()
         self._clear_memory_content()
@@ -161,11 +156,7 @@ class MemoryRecordMixin:
             self.status_label.setText(f"{tr('路径不存在')}: {missing[0]}")
 
     def _merge_restored_stats_with_scan(self, restored_stats):
-        """合并记忆记录统计与扫描缓存：count 以记录为准，tasks 缺失时用扫描值。
-
-        旧版记录没有 tasks 字段（None），直接覆盖会让「框类型」列在切图前
-        一直为空；扫描缓存里同一类别的 tasks 更可信，用来补齐。
-        """
+        # 合并记忆记录统计与扫描缓存：count 以记录为准，tasks 缺失时用扫描值。
         scanned = {}
         for item in getattr(self, '_cached_bg_label_stats', None) or []:
             if not isinstance(item, dict):
@@ -189,7 +180,7 @@ class MemoryRecordMixin:
         return merged
 
     def _restore_bg_label_stats(self, stats):
-        """把记忆记录里的类别恢复成可用的标签集合。"""
+        # 把记忆记录里的类别恢复成可用的标签集合。
         restored = {
             str(item.get('label', '')).strip()
             for item in stats
@@ -201,7 +192,6 @@ class MemoryRecordMixin:
             self.background_dataset_labels = set()
         if not hasattr(self, 'imported_background_labels'):
             self.imported_background_labels = set()
-        # 记录里的类别不计入「扫描结果」；放进 imported 才能在后续重新扫描时保留
         self.imported_background_labels.update(restored)
         self.background_dataset_labels.update(restored)
         self.global_labels.update(restored)
@@ -216,7 +206,6 @@ class MemoryRecordMixin:
             self.update_label_list()
 
     def _clear_memory_content(self):
-        """加载记录前清空当前素材，避免新旧内容混在一起。"""
         self.background_images.clear()
         self.small_images.clear()
         self.canvas_items_dict.clear()

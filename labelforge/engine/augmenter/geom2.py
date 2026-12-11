@@ -1,8 +1,4 @@
-"""几何类变换：90 度旋转、错切、透视、区域裁剪、边框填充。
-
-纯 numpy / cv2 内核。几何变换会改变画布尺寸，`boxes` 仍原样返回——
-图像编辑工具不处理标注，由调用方自行决定标注是否失效。
-"""
+# 几何类变换：90 度旋转、错切、透视、区域裁剪、边框填充。
 from typing import List, Tuple
 
 import cv2
@@ -20,7 +16,7 @@ _ANGLE_STEPS = (90, 180, 270)
 
 
 def rotate90_array(arr: np.ndarray, angle: int) -> np.ndarray:
-    """顺时针旋转 90/180/270 度；其它角度按 90 度处理。"""
+    # 顺时针旋转 90/180/270 度；其它角度按 90 度处理。
     a = int(angle) if int(angle) in _ANGLE_STEPS else 90
     code = {
         90: cv2.ROTATE_90_CLOCKWISE,
@@ -31,7 +27,7 @@ def rotate90_array(arr: np.ndarray, angle: int) -> np.ndarray:
 
 
 def skew_array(arr: np.ndarray, x_angle: float, y_angle: float) -> np.ndarray:
-    """错切：x/y 方向各按角度倾斜，画布尺寸保持不变，空出的地方填边。"""
+    # 错切：x/y 方向各按角度倾斜，画布尺寸保持不变，空出的地方填边。
     ax, ay = float(x_angle), float(y_angle)
     if ax == 0.0 and ay == 0.0:
         return arr.copy()
@@ -44,7 +40,7 @@ def skew_array(arr: np.ndarray, x_angle: float, y_angle: float) -> np.ndarray:
 
 
 def perspective_array(arr: np.ndarray, offset: int) -> np.ndarray:
-    """四角等距内缩 offset 像素后拉回原尺寸，产生透视畸变。"""
+    # 四角等距内缩 offset 像素后拉回原尺寸，产生透视畸变。
     off = int(offset)
     if off == 0:
         return arr.copy()
@@ -61,7 +57,7 @@ def perspective_array(arr: np.ndarray, offset: int) -> np.ndarray:
 
 
 def crop_region_array(arr: np.ndarray, rect) -> np.ndarray:
-    """按像素矩形 (x, y, w, h) 裁剪；矩形越界时钳到图内，空矩形返回原图。"""
+    # 按像素矩形 (x, y, w, h) 裁剪；矩形越界时钳到图内，空矩形返回原图。
     if rect is None:
         return arr.copy()
     x, y, w, h = (int(round(v)) for v in rect)
@@ -75,7 +71,7 @@ def crop_region_array(arr: np.ndarray, rect) -> np.ndarray:
 
 def pad_array(arr: np.ndarray, top: int, bottom: int, left: int,
               right: int, color=(114, 114, 114)) -> np.ndarray:
-    """四边填充；color 为 RGB 三元组。"""
+    # 四边填充；color 为 RGB 三元组。
     t, b = max(0, int(top)), max(0, int(bottom))
     l, r = max(0, int(left)), max(0, int(right))
     if t == b == l == r == 0:
@@ -160,7 +156,7 @@ class EdgePad(_GeomBase):
 
 
 def resize_long_side_array(arr: np.ndarray, long_side: int) -> np.ndarray:
-    """按长边等比缩放：只定长边，短边跟着算，不改变宽高比。"""
+    # 按长边等比缩放：只定长边，短边跟着算，不改变宽高比。
     h, w = arr.shape[:2]
     target = max(16, int(long_side))
     if w <= 0 or h <= 0:

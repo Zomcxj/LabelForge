@@ -1,8 +1,4 @@
-"""推理用的后台线程：模型加载与批量执行。
-
-加载与推理都放到线程里，否则大模型会冻住界面。模型加载除了建会话，
-还要解析类别名：同级同名 txt → 模型自带 names → 提示手动输入并写 txt。
-"""
+# 推理用的后台线程：模型加载与批量执行。
 import os
 
 from PySide6.QtCore import QThread, Signal
@@ -14,7 +10,7 @@ from .i18n import t as tr
 
 
 def load_rgb(path):
-    """读图并转成模型输入用的 RGB 数组；读不出来返回 None。"""
+    # 读图并转成模型输入用的 RGB 数组；读不出来返回 None。
     from PySide6.QtGui import QImage
     image = QImage(path)
     if image.isNull():
@@ -23,11 +19,7 @@ def load_rgb(path):
 
 
 class ModelLoadWorker(QThread):
-    """加载模型并解析类别名。
-
-    need_class_names 表示模型同级没有同名 txt、模型自身也没有类别表，
-    必须让用户提供；此时不加载模型，由界面收集后带着类别名重新发起。
-    """
+    # 加载模型并解析类别名。
     loaded = Signal(object, object, object)     # detector, size, class_source
     # model_path, 建议的 txt 路径, 模型需要的类别数（推不出为 None）
     need_class_names = Signal(str, str, object)
@@ -67,7 +59,6 @@ class ModelLoadWorker(QThread):
             else:
                 source = "user"
             size = detector.model_input_size()
-            # 在这里就把「不是检测模型」挡下来（例如误选了抠图权重）：
             # 主线程随后会解析任务与输出格式，失败时只能打印异常栈
             detector.resolve_task()
             if detector.resolve_task() == "det":
@@ -78,11 +69,7 @@ class ModelLoadWorker(QThread):
 
     @staticmethod
     def _guess_class_count(session):
-        """从检测头的 shape 推类别数，供手输框提示该填几个；推不出返回 None。
-
-        带辅助输出的训练导出（多输出）也要能给出数：先挑出唯一的检测头，
-        再交给 guess_class_count，与真正推理时用的是同一个头。
-        """
+        # 从检测头的 shape 推类别数，供手输框提示该填几个；推不出返回 None。
         from ..engine.onnx_inference import guess_class_count, pick_detection_output
         try:
             _, shape = pick_detection_output(session.get_outputs())
@@ -92,11 +79,7 @@ class ModelLoadWorker(QThread):
 
 
 class InferenceWorker(QThread):
-    """后台顺序推理。progress: (done, total, 文件名, 框数, 耗时毫秒)。
-
-    每张跑完就通过 `result_ready` 把结果发回主线程，由主线程立刻写盘并刷新
-    列表圆点；worker 自己不动磁盘（Qt 对象与 editor 状态都归主线程）。
-    """
+    # 后台顺序推理。progress: (done, total, 文件名, 框数, 耗时毫秒)。
     progress = Signal(int, int, object, int, int)
     result_ready = Signal(int, object)
     finished_ok = Signal(object)
@@ -132,11 +115,7 @@ class InferenceWorker(QThread):
 
 
 class WeightDownloadWorker(QThread):
-    """后台下载抠图权重：先写 .part，校验大小与 sha256 通过后才改名。
-
-    下载与校验都在线程里做，界面只收进度；取消时删掉半截文件，目标路径上
-    永远不会留下不完整的权重。
-    """
+    # 后台下载抠图权重：先写 .part，校验大小与 sha256 通过后才改名。
     progress = Signal(int, int)      # (已下载字节, 总字节；未知时为 0)
     finished_ok = Signal(str)
     failed = Signal(str)
@@ -202,12 +181,7 @@ class WeightDownloadWorker(QThread):
 
 
 class MatteWorker(QThread):
-    """后台单次抠图：裁块、推理、裁边、存盘。
-
-    `done` 带回 `matting_service.MatteResult`，主线程据此建 Pixmap 追加到贴图
-    列表（Qt 对象与 editor 状态只归主线程）。取消只在步骤之间生效：取消时
-    既不写临时文件也不改名，所以不会留下半截 PNG。
-    """
+    # 后台单次抠图：裁块、推理、裁边、存盘。
     done = Signal(object)
     failed = Signal(str)
 
@@ -240,12 +214,7 @@ class MatteWorker(QThread):
 
 
 def class_names_prompt(parent, model_path, suggested_path, expected_count=None):
-    """类别缺失时收集类别名，并在模型同级目录写同名 txt。
-
-    expected_count 是模型输出能推出来的类别数（拿不到就 None）。有它就能
-    提示用户「需要几个」，填错数量时也能当场看到。
-    返回写好的路径；用户取消则返回 None（调用方据此判定不可推理）。
-    """
+    # 类别缺失时收集类别名，并在模型同级目录写同名 txt。
     from .dialog_helpers import get_multiline_text
 
     text, accepted = get_multiline_text(
@@ -263,14 +232,14 @@ def class_names_prompt(parent, model_path, suggested_path, expected_count=None):
 
 
 def read_saved_class_names(path):
-    """读同级同名 txt；没有或读不出来返回空表。"""
+    # 读同级同名 txt；没有或读不出来返回空表。
     if not path or not os.path.isfile(path):
         return []
     return read_class_names(path)
 
 
 class VideoExtractWorker(QThread):
-    """后台抽帧。progress: (done, total)；完成后带回 ExtractionResult。"""
+    # 后台抽帧。progress: (done, total)；完成后带回 ExtractionResult。
     progress = Signal(int, int)
     finished_ok = Signal(object)
     failed = Signal(str)
@@ -308,12 +277,7 @@ class VideoExtractWorker(QThread):
 
 
 class VideoComposeWorker(QThread):
-    """后台合成抽帧视频。progress: (done, total)；完成后带回 ComposeResult。
-
-    有清单时按清单时长合成（不用帧率），没有清单才用 `output_fps`。
-    `render` 给一个 `video_render.RenderSpec` 时在画面上叠加标签框；
-    类别色必须由主线程预先取好放进 spec，后台不能去读 editor 的取色。
-    """
+    # 后台合成抽帧视频。progress: (done, total)；完成后带回 ComposeResult。
     progress = Signal(int, int)
     finished_ok = Signal(object)
     failed = Signal(str)
@@ -354,13 +318,7 @@ class VideoComposeWorker(QThread):
 
 
 class VideoRenderWorker(QThread):
-    """后台逐帧推理编码。progress: (done, total) 按帧。
-
-    源视频的每一帧都跑一次推理并绘制，所以比 抽帧合成 慢得多：进度按帧上报、
-    必须能取消。`render`/`scope`/`class_filter` 都由主线程定稿后传入——
-    `get_label_color()` 会写缓存与配置，后台线程不能调用它。
-    `tracking`/`dataset` 同样由主线程构造（写盘目录、会话状态都在主线程定稿）。
-    """
+    # 后台逐帧推理编码。progress: (done, total) 按帧。
     progress = Signal(int, int)
     finished_ok = Signal(object)
     failed = Signal(str)

@@ -1,4 +1,4 @@
-"""主窗口的主题与标题栏行为。"""
+# 主窗口的主题与标题栏行为。
 
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
@@ -10,19 +10,19 @@ from ..icons import MOON_SVG, SUN_SVG, _load_svg_icon
 
 class ThemeMixin:
     def showEvent(self, event):
-        """窗口显示后设置标题栏颜色（winId 必须在 show 之后获取）"""
+        # 窗口显示后设置标题栏颜色（winId 必须在 show 之后获取）。
         super().showEvent(event)
         from PySide6.QtCore import QTimer
         is_dark = ThemeManager.get_mode().value == "dark"
         QTimer.singleShot(30, lambda: self._set_titlebar_dark(is_dark))
 
     def _set_titlebar_dark(self, dark, force_refresh=False):
-        """设置系统标题栏颜色"""
+        # 设置系统标题栏颜色。
         hwnd = int(self.winId())
         set_titlebar_dark(hwnd, dark, force_refresh=force_refresh)
 
     def _sync_all_titlebars(self, dark, force_refresh=False):
-        """同步所有已创建顶层窗口的系统标题栏颜色。"""
+        # 同步所有已创建顶层窗口的系统标题栏颜色。
         app = QApplication.instance()
         if app is None:
             return
@@ -36,7 +36,7 @@ class ThemeMixin:
                 _write_log(f"标题栏深色同步失败 {type(widget).__name__}: {e}")
 
     def _apply_app_palette(self):
-        """同步 Qt 调色板，补足 Win10 原生控件/窗口背景刷新。"""
+        # 同步 Qt 调色板，补足 Win10 原生控件/窗口背景刷新。
         app = QApplication.instance()
         if app is None:
             return
@@ -62,7 +62,7 @@ class ThemeMixin:
         app.setPalette(palette)
 
     def _apply_theme(self):
-        """应用当前主题样式"""
+        # 应用当前主题样式。
         app = QApplication.instance()
         self._apply_app_palette()
         app.setStyleSheet(ThemeManager.get_stylesheet())
@@ -97,7 +97,7 @@ class ThemeMixin:
         app.processEvents()
 
     def _update_status_info(self):
-        """更新状态栏信息"""
+        # 更新状态栏信息。
         info = self.get_image_info()
         if info:
             stats = self.get_label_stats()
@@ -108,7 +108,7 @@ class ThemeMixin:
             )
 
     def toggle_theme(self):
-        """切换主题"""
+        # 切换主题。
         from ...core import config_manager
         ThemeManager.toggle()
         self._apply_theme()

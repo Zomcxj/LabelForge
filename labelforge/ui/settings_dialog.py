@@ -1,6 +1,4 @@
-"""
-设置对话框 - 快捷键自定义
-"""
+# 设置对话框 - 快捷键自定义。
 import os
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
@@ -19,8 +17,16 @@ from ..core import config_manager
 from . import i18n
 
 
+def _shorten_home(path):
+    # 把家目录前缀缩成 ~，与配置文件路径的写法保持一致。
+    home = os.path.expanduser("~")
+    if home and home != "~" and path.startswith(home):
+        return "~" + path[len(home):].replace("\\", "/")
+    return path
+
+
 class SettingsDialog(QDialog):
-    """设置对话框"""
+    # 设置对话框。
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -44,13 +50,12 @@ class SettingsDialog(QDialog):
                 sc.setEnabled(False)
 
     def showEvent(self, event):
-        """窗口显示后设置标题栏颜色"""
+        # 窗口显示后设置标题栏颜色。
         super().showEvent(event)
         center_on_parent(self)
         self._sync_titlebar()
 
     def closeEvent(self, event):
-        """关闭时恢复主窗口快捷键，并收掉可能还在跑的权重下载。"""
         self._stop_weight_download()
         super().closeEvent(event)
         if self._editor and hasattr(self._editor, '_shortcuts'):
@@ -58,14 +63,14 @@ class SettingsDialog(QDialog):
                 sc.setEnabled(True)
 
     def hideEvent(self, event):
-        """隐藏时也恢复快捷键"""
+        # 隐藏时也恢复快捷键。
         super().hideEvent(event)
         if self._editor and hasattr(self._editor, '_shortcuts'):
             for sc in self._editor._shortcuts:
                 sc.setEnabled(True)
 
     def _sync_titlebar(self):
-        """同步标题栏颜色"""
+        # 同步标题栏颜色。
         is_dark = ThemeManager.get_mode().value == "dark"
         hwnd = int(self.winId())
         set_titlebar_dark(hwnd, is_dark)
@@ -116,7 +121,6 @@ class SettingsDialog(QDialog):
 
         group = QGroupBox(tr("快捷键设置"))
         group_layout = QVBoxLayout(group)
-        # 与「参数设置」页保持同一首行位置，两页切换时行不会跳动
         group_layout.setContentsMargins(19, 14, 9, 9)
 
         scroll = QScrollArea()
@@ -465,14 +469,13 @@ class SettingsDialog(QDialog):
         matte_path_row.addWidget(QLabel(tr("权重路径") + ":"))
         self.matte_path_input = QLineEdit()
         self.matte_path_input.setObjectName("shortcutInput")
-        # 路径要看到文件名，给足宽度；标签不再按 2:1 挤压输入框
+        # 路径需显示文件名，给足宽度；标签按固定比例分配，不挤压输入框
         self.matte_path_input.setMinimumWidth(300)
         self.matte_path_input.setText(str(MATTING_CONFIG.get('model_path') or ''))
         matte_path_row.addWidget(self.matte_path_input, 1)
         self.matte_path_btn = QPushButton(tr("浏览..."))
         self.matte_path_btn.clicked.connect(self._choose_matte_model)
         matte_path_row.addWidget(self.matte_path_btn)
-        # 权重不随包分发：这里一键下到约定目录，用户不用自己找镜像
         self.matte_download_btn = QPushButton(tr("下载权重"))
         self.matte_download_btn.setToolTip(
             tr("下载抠图模型权重（约 168 MB，非商用许可）"))
@@ -480,11 +483,9 @@ class SettingsDialog(QDialog):
         matte_path_row.addWidget(self.matte_download_btn)
         matte_layout.addLayout(matte_path_row)
 
-        # 把默认落点写出来：打包后它在用户目录，不是 exe 旁边，
-        # 不显示的话用户没法判断权重到底下到哪去了
         from ..engine.matting_model import preset_weight_path
         self.matte_weight_hint = QLabel(
-            f"{tr('默认下载到')}: {preset_weight_path('rmbg14')}")
+            f"{tr('默认下载到')}: {_shorten_home(preset_weight_path('rmbg14'))}")
         self.matte_weight_hint.setWordWrap(True)
         matte_layout.addWidget(self.matte_weight_hint)
 
@@ -571,7 +572,6 @@ class SettingsDialog(QDialog):
         self.reset_all_btn.setToolTip(tr("重置所有设置"))
         self.reset_all_btn.clicked.connect(self._reset_all_settings)
 
-        # 左下角只放版本号；「恢复默认设置」在保存左边。
         # 版本取自 `labelforge.__version__`，不硬编码——发版时只需改包常量，
         # 不会两处漂移。
         left_col = QVBoxLayout()
@@ -583,7 +583,6 @@ class SettingsDialog(QDialog):
         btn_layout.addStretch()
 
         # 顺序：恢复默认设置 → 保存 → 取消。危险动作紧邻保存但仍在左侧，
-        # 且与保存之间不夹 stretch，避免它被推到行中间。
         btn_layout.addWidget(self.reset_all_btn)
 
         save_btn = QPushButton(tr("保存"))
@@ -599,16 +598,13 @@ class SettingsDialog(QDialog):
 
     @staticmethod
     def _version_text():
-        """左下角版本串；取不到 `__version__` 时不显示假版本号。
-
-        只显示 `v2.0.0`，不带应用名前缀——对话框标题里已经有应用名了，重复。
-        """
+        # 左下角版本串；取不到 `__version__` 时不显示假版本号。
         from .. import __version__
 
         return f"v{__version__}" if __version__ else ""
 
     def _reset_all_settings(self):
-        """恢复出厂设置（需二次确认）。"""
+        # 恢复出厂设置（需二次确认）。
         from .dialog_helpers import question, warning
         from PySide6.QtWidgets import QMessageBox
         tr = i18n.t
@@ -630,7 +626,7 @@ class SettingsDialog(QDialog):
             self._editor.status_label.setText(tr("已恢复默认设置"))
 
     def _switch_page(self, index):
-        """切换左侧按钮对应的右侧设置页。"""
+        # 切换左侧按钮对应的右侧设置页。
         self.stack.setCurrentIndex(index)
         self.shortcut_page_btn.setChecked(index == 0)
         self.options_page_btn.setChecked(index == 1)
@@ -640,7 +636,7 @@ class SettingsDialog(QDialog):
     # ---------- 抠图页 ----------
 
     def _choose_matte_model(self):
-        """选择抠图权重文件（.onnx），选完只改输入框，保存时才落盘。"""
+        # 选择抠图权重文件（.onnx），选完只改输入框，保存时才落盘。
         path, _ = QFileDialog.getOpenFileName(
             self, i18n.t("选择抠图模型权重"), self.matte_path_input.text(),
             "ONNX (*.onnx)")
@@ -648,7 +644,7 @@ class SettingsDialog(QDialog):
             self.matte_path_input.setText(path)
 
     def _download_matte_weight(self):
-        """把抠图模型权重下到约定目录；已有文件时只提示，不覆盖。"""
+        # 把抠图模型权重下到约定目录；已有文件时只提示，不覆盖。
         from ..engine.matting_model import WEIGHT_DOWNLOAD, preset_weight_path
 
         info = WEIGHT_DOWNLOAD.get('rmbg14')
@@ -657,7 +653,6 @@ class SettingsDialog(QDialog):
             return
         target = preset_weight_path('rmbg14')
         # 先看已经填好的权重路径，再看默认位置：任意一个已有文件就只提示，
-        # 免得误点一次白下 168 MB。
         typed = self.matte_path_input.text().strip()
         for existing in (typed, target):
             if existing and os.path.isfile(existing):
@@ -685,7 +680,7 @@ class SettingsDialog(QDialog):
         worker.start()
 
     def _on_weight_progress(self, done, total):
-        """下载进度：总数未知时只报已下载多少 MB。"""
+        # 下载进度：总数未知时只报已下载多少 MB。
         done_mb = done / 1024 / 1024
         if total:
             self.matte_status_label.setText(
@@ -696,7 +691,6 @@ class SettingsDialog(QDialog):
                 i18n.t("下载中：{done} MB").format(done=f"{done_mb:.0f}"))
 
     def _on_weight_downloaded(self, path):
-        """下完校验通过：把路径填进输入框（用户点保存后才生效）。"""
         if not self.matte_path_input.text().strip():
             self.matte_path_input.setText(path)
         self.matte_status_label.setText(i18n.t("权重已下载，点保存后生效"))
@@ -710,24 +704,20 @@ class SettingsDialog(QDialog):
         self._weight_worker = None
 
     def _stop_weight_download(self):
-        """关窗时收掉下载线程，避免线程还在写文件、窗口对象已经没了。"""
         worker = getattr(self, '_weight_worker', None)
         if worker is not None and worker.isRunning():
             worker.cancel()
             worker.wait(3000)
 
     def _choose_matte_output_dir(self):
-        """选择抠图输出目录；取消则不动（留空即默认目录）。"""
+        # 选择抠图输出目录；取消则不动（留空即默认目录）。
         directory = QFileDialog.getExistingDirectory(
             self, i18n.t("输出目录"), self.matte_output_dir_input.text())
         if directory:
             self.matte_output_dir_input.setText(directory)
 
     def _run_matte_benchmark(self):
-        """用当前权重跑三次取中位数，把耗时写在按钮右边。
-
-        这台机器没有权重时这里只报「模型不可用」，不会联网也不会自动下载。
-        """
+        # 用当前权重跑三次取中位数，把耗时写在按钮右边。
         from ..core.config import MATTING_CONFIG
         from ..engine.matting_model import MattingModel
 
@@ -757,7 +747,7 @@ class SettingsDialog(QDialog):
             f"{i18n.t('基准测试')}: {seconds * 1000:.0f} ms")
 
     def _matte_settings(self):
-        """当前控件值 -> 抠图/融合配置项（钳位到合法范围）。"""
+        # 当前控件值 -> 抠图/融合配置项（钳位到合法范围）。
         from ..core.config import MATTING_CONFIG
 
         preset = MATTING_CONFIG.get('preset') or 'rmbg14'
@@ -773,7 +763,7 @@ class SettingsDialog(QDialog):
         }
 
     def _load_matte_settings(self):
-        """把已生效的抠图/融合配置填回控件（与其它页同源：读配置字典）。"""
+        # 把已生效的抠图/融合配置填回控件（与其它页同源：读配置字典）。
         from ..core.config import MATTING_CONFIG, PASTE_FUSION_CONFIG
 
         self.matte_path_input.setText(str(MATTING_CONFIG.get('model_path') or ''))
@@ -788,7 +778,7 @@ class SettingsDialog(QDialog):
         self.matte_status_label.setText("")
 
     def eventFilter(self, obj, event):
-        """拦截快捷键输入框的按键事件（含Ctrl+组合键）"""
+        # 拦截快捷键输入框的按键事件（含Ctrl+组合键）。
         if event.type() == QEvent.KeyPress:
             focused = self.focusWidget()
             if focused is not None:
@@ -799,7 +789,7 @@ class SettingsDialog(QDialog):
         return super().eventFilter(obj, event)
 
     def _capture_key(self, event, field):
-        """捕获按键"""
+        # 捕获按键。
         key = event.key()
         modifiers = event.modifiers()
 
@@ -833,7 +823,7 @@ class SettingsDialog(QDialog):
             field.setText(key_name)
 
     def _reset_shortcut(self, key, field):
-        """重置单个快捷键"""
+        # 重置单个快捷键。
         if key.startswith('label_cache_slot_'):
             slot_index = int(key.rsplit('_', 1)[-1]) - 1
             field.setText(LABEL_CACHE_SLOTS[slot_index].get('shortcut', ''))
@@ -841,7 +831,7 @@ class SettingsDialog(QDialog):
         field.setText(SHORTCUT_CONFIG.get(key, ''))
 
     def _load_shortcuts(self):
-        """加载保存的快捷键"""
+        # 加载保存的快捷键。
         shortcuts = config_manager.load_shortcuts()
         label_cache_slots = config_manager.load_all().get('label_cache_slots', LABEL_CACHE_SLOTS)
         for key, field in self.shortcut_inputs.items():
@@ -853,7 +843,7 @@ class SettingsDialog(QDialog):
                 field.setText(shortcuts[key])
 
     def _load_options(self):
-        """加载选项状态"""
+        # 加载选项状态。
         if self._editor:
             self.prefix_input.setText(self._editor.prefix_input.text())
         from ..core.config import GRID_CONFIG, DETECTION_BOX_CONFIG, MAGNIFIER_CONFIG, NUDGE_CONFIG, DETECTION_BOX_WHEEL_CONFIG, CROSSHAIR_CONFIG, BOX_BORDER_CONFIG, OBB_CONFIG
@@ -882,13 +872,13 @@ class SettingsDialog(QDialog):
         self._load_matte_settings()
 
     def _load_lint_ignored_rules(self):
-        """从配置加载质检忽略规则并刷新列表。"""
+        # 从配置加载质检忽略规则并刷新列表。
         rules = config_manager.load_all().get('lint_ignored_rules') or {}
         self._lint_ignored_rules = {k: list(v) for k, v in rules.items()}
         self._refresh_lint_rules_list()
 
     def _refresh_lint_rules_list(self):
-        """按类型顺序重建忽略规则列表；历史遗留类型也保留可移除。"""
+        # 按类型顺序重建忽略规则列表；历史遗留类型也保留可移除。
         from ..engine.quality_lint import KIND_LABELS
         tr = i18n.t
         self.lint_rules_list.clear()
@@ -903,7 +893,6 @@ class SettingsDialog(QDialog):
                 self.lint_rules_list.addItem(item)
 
     def _remove_selected_lint_rules(self):
-        """移除选中的忽略规则（点「保存」后生效）。"""
         items = self.lint_rules_list.selectedItems()
         if not items:
             return
@@ -919,7 +908,6 @@ class SettingsDialog(QDialog):
         self._refresh_lint_rules_list()
 
     def _clear_lint_rules(self):
-        """清空全部忽略规则（点「保存」后生效）。"""
         self._lint_ignored_rules = {}
         self._refresh_lint_rules_list()
 
@@ -940,7 +928,7 @@ class SettingsDialog(QDialog):
         self._update_crosshair_color_button()
 
     def _save_shortcuts(self):
-        """保存快捷键到文件并立即生效"""
+        # 保存快捷键到文件并立即生效。
         shortcuts = {}
         label_cache_slots = []
         if self._editor and hasattr(self._editor, 'label_cache_slots'):
@@ -1043,7 +1031,6 @@ class SettingsDialog(QDialog):
             self._editor._max_labels = max_labels
             self._editor._lint_ignored_rules = {
                 k: list(v) for k, v in self._lint_ignored_rules.items()}
-            # 权重/预设改完要重建模型实例，否则入口仍按旧路径判断可用性
             if hasattr(self._editor, '_rebuild_matting_model'):
                 self._editor._rebuild_matting_model()
             if hasattr(self._editor, 'canvas'):
@@ -1052,5 +1039,5 @@ class SettingsDialog(QDialog):
 
 
 def load_shortcuts():
-    """加载快捷键配置"""
+    # 加载快捷键配置。
     return config_manager.load_shortcuts()

@@ -1,4 +1,4 @@
-"""对话框辅助函数：统一标题栏主题和按钮文字。"""
+# 对话框辅助函数：统一标题栏主题和按钮文字。
 from PySide6.QtCore import QTimer, QPoint
 from PySide6.QtWidgets import (
     QDialog, QInputDialog, QMessageBox, QColorDialog, QLabel, QPushButton, QApplication,
@@ -26,23 +26,7 @@ def center_on_parent(dialog, parent=None):
 
 
 def place_within(dialog, rect, align="center"):
-    """把对话框浮到 rect（父窗口坐标）那块，并钳到所在屏幕的可用区。
-
-    rect 是右侧侧栏那块（面板盖在它上面，而不是画布上）。不要求弹窗
-    装进 rect：范围弹窗比侧栏宽，几何上装不下。弹窗浮在侧栏上层即可，
-    不要盖住画布。
-
-    竖直方向：
-    - `align="center"`（默认）：按 rect 的中心居中。范围弹窗原来用这个。
-    - `align="top-left"`：弹窗左上角对齐 rect 左上角（范围弹窗现在用这个，
-      即始终对齐「标签管理」区域的左上角）。
-
-    水平方向：以 rect 的中心线对齐弹窗中心，但优先保住左边不越过 rect
-    左边界。不能用 `rect.left() + 8` 当左上角、且 rect.x 可能被上游写成 0，
-    那样面板会跑到屏幕左边挡住画布。这里先按居中算，再钳到「不小于
-    rect.left()」，让弹窗向右溢出（压住侧栏右侧的空白）而不是向左盖画布
-    （画布在主窗左侧）。
-    """
+    # 把子窗摆进父窗范围内的指定位置。
     if rect is None or rect.isEmpty():
         center_on_parent(dialog)
         return
@@ -186,7 +170,7 @@ class ThemedColorDialog(QColorDialog):
 
 
 def get_text(parent, title, label, text="", anchor_pos=None):
-    """Show themed text input. If anchor_pos (global QPoint) is set, open near cursor."""
+    # Show themed text input. If anchor_pos (global QPoint) is s。
     dialog = ThemedInputDialog(parent, anchor_pos=anchor_pos)
     dialog.setWindowTitle(i18n.t(title))
     dialog.setLabelText(i18n.t(label))
@@ -198,11 +182,7 @@ def get_text(parent, title, label, text="", anchor_pos=None):
 
 
 class ThemedMultiLineDialog(QDialog):
-    """多行文本输入框。
-
-    QInputDialog 只有单行，一行一个类别名这种场景写不下第二个，所以单独做一个：
-    多行编辑区 + 实时行数提示。行数提示可用于核对是否漏填。
-    """
+    # 多行文本输入框。
 
     def __init__(self, parent=None, expected_lines=None):
         super().__init__(parent)
@@ -264,7 +244,7 @@ class ThemedMultiLineDialog(QDialog):
         self.edit.setPlainText(text or "")
 
     def lines(self):
-        """去掉空行与首尾空格后的有效行。"""
+        # 去掉空行与首尾空格后的有效行。
         return [ln.strip() for ln in self.edit.toPlainText().splitlines()
                 if ln.strip()]
 
@@ -284,7 +264,6 @@ class ThemedMultiLineDialog(QDialog):
 
 
 def get_multiline_text(parent, title, label, text="", expected_lines=None):
-    """多行输入；返回 (输入内容, 是否确定)。"""
     dialog = ThemedMultiLineDialog(parent, expected_lines=expected_lines)
     dialog.setWindowTitle(i18n.t(title))
     dialog.set_label_text(i18n.t(label))
@@ -327,7 +306,7 @@ def warning(parent, title, text):
 
 
 def information(parent, title, text):
-    """信息提示（与 warning 同一套主题与按钮文案）。"""
+    # 信息提示（与 warning 同一套主题与按钮文案）。
     box = ThemedMessageBox(parent)
     box.setIcon(QMessageBox.Information)
     box.setWindowTitle(i18n.t(title))
@@ -340,7 +319,7 @@ def information(parent, title, text):
 
 
 def critical(parent, title, text):
-    """错误提示（与 warning 同一套主题与按钮文案）。"""
+    # 错误提示（与 warning 同一套主题与按钮文案）。
     box = ThemedMessageBox(parent)
     box.setIcon(QMessageBox.Critical)
     box.setWindowTitle(i18n.t(title))

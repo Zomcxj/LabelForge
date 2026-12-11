@@ -1,9 +1,9 @@
-"""语言切换与已显示文案的刷新行为。"""
+# 语言切换与已显示文案的刷新行为。
 
 
 class TranslationMixin:
     def toggle_language(self):
-        """切换中英文"""
+        # 切换中英文。
         from .. import i18n
         from ...core import config_manager
         i18n.toggle_lang()
@@ -15,7 +15,7 @@ class TranslationMixin:
         QTimer.singleShot(2000, lambda: self.status_label.setText(""))
 
     def _refresh_ui_texts(self):
-        """刷新所有界面文字"""
+        # 刷新所有界面文字。
         from .. import i18n
         tr = i18n.t
         if hasattr(self, 'draw_box_btn'):
@@ -90,7 +90,6 @@ class TranslationMixin:
             row.retranslate()
             # 筛选计数与范围摘要是主窗口按当前状态拼出来的（`类别筛选(2/80)`），
             # `ModelRow.retranslate` 只刷静态文字，这两处得主窗口自己重设，
-            # 否则切语言后按钮还挂着中文。
             if hasattr(self, '_refresh_filter_button'):
                 self._refresh_filter_button()
             if hasattr(self, '_refresh_scope_button'):
@@ -99,12 +98,9 @@ class TranslationMixin:
         if panel is not None and hasattr(panel, 'retranslate'):
             panel.retranslate()
         # 范围面板是非模态的，可以一边开着一边切语言；不在刷新列表里就会停在
-        # 上一门语言。懒建的面板打开时自己会调 retranslate，这里管的是「正开
-        # 着的那个」。
         scope_panel = getattr(self, '_scope_panel', None)
         if scope_panel is not None and hasattr(scope_panel, 'retranslate'):
             scope_panel.retranslate()
-        # 图像编辑面板也是非模态的，同样可能一边开着一边切语言
         image_tools_panel = getattr(self, '_image_tools_panel', None)
         if image_tools_panel is not None and hasattr(image_tools_panel, 'retranslate'):
             image_tools_panel.retranslate()
@@ -182,7 +178,7 @@ class TranslationMixin:
             self._refresh_export_task_label()
 
     def _refresh_menu_shortcuts(self):
-        """刷新选项菜单中的快捷键显示"""
+        # 刷新选项菜单中的快捷键显示。
         from .. import i18n
         tr = i18n.t
         if hasattr(self, '_refresh_options_menu_texts'):

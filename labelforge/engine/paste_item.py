@@ -1,15 +1,10 @@
-"""贴图项：画布上一个已粘贴的素材。"""
+# 贴图项：画布上一个已粘贴的素材。
 
 import math
 
 
 class PasteItem:
-    """画布贴图项。
-
-    早期版本的贴图是三元组 `(pixmap, rect, label)`，散落在 20 处解包点。
-    形状由角度派生：0° 记 rectangle（det 任务），非 0° 记 rotation（obb 任务）。
-    贴图不提供 polygon 形态，需要分割标注的由用户删掉后手画。
-    """
+    # 画布贴图项。
 
     __slots__ = ("pixmap", "rect", "label", "angle", "path")
 
@@ -27,7 +22,7 @@ class PasteItem:
         return "rectangle" if abs(self.angle) < 1e-9 else "rotation"
 
     def rect_tuple(self):
-        """外接框 -> (x, y, w, h)。rect 允许是 QRectF 或四元组。"""
+        # 外接框 -> (x, y, w, h)。rect 允许是 QRectF 或四元组。
         rect = self.rect
         if hasattr(rect, "x"):
             return (rect.x(), rect.y(), rect.width(), rect.height())
@@ -35,7 +30,7 @@ class PasteItem:
         return (float(x), float(y), float(w), float(h))
 
     def corners(self):
-        """矩形四角（含角度），顺序为左上、右上、右下、左下。"""
+        # 矩形四角（含角度），顺序为左上、右上、右下、左下。
         x, y, w, h = self.rect_tuple()
         base = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
         if abs(self.angle) < 1e-9:
@@ -52,11 +47,7 @@ class PasteItem:
         return out
 
     def __iter__(self):
-        """兼容旧写法：仍按旧三元组 `(pixmap, rect, label)` 解包。
-
-        只覆盖外部（第三方脚本、旧测试替身）残留的三元组解包方式，
-        仓库内代码一律用属性访问；新代码不得依赖本方法。
-        """
+        # 兼容旧写法：仍按旧三元组 `(pixmap, rect, label)` 解包。
         yield self.pixmap
         yield self.rect
         yield self.label
@@ -68,11 +59,7 @@ class PasteItem:
 
 
 def as_paste_item(value):
-    """把三元组或 PasteItem 归一化为 PasteItem。
-
-    撤销栈、`canvas_items_dict`、记忆记录里可能存着旧三元组，
-    读取方一律经此函数，避免出现两套解包逻辑。
-    """
+    # 把三元组或 PasteItem 归一化为 PasteItem。
     if isinstance(value, PasteItem):
         return value
     if isinstance(value, tuple) and len(value) == 3:

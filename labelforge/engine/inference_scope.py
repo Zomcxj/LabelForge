@@ -1,17 +1,4 @@
-"""滑窗 / 区域推理的范围枚举、ROI 过滤与结果合并（纯逻辑，无 Qt 与 cv2）。
-
-坐标约定：`OnnxDetector.detect()` 接收裁剪后的 RGB，返回的框已在该裁剪图
-坐标下——它自己完成 letterbox 逆变换并钳到输入尺寸。所以 scope 只负责
-「加原图像素偏移 + 按类别 NMS」，不能在除以 scale 前加偏移。
-
-复用 `augmenter/crop.py` 的窗口数学（`normalized_window` / `window_starts`），
-不另写一套。
-
-`crop_boxes()` 本身不复用——那是为数据集增强的已有标注写的，会把框
-按最低可见比例截断到窗口内（改坐标、改尺寸）。推理侧没有「最低可见比例」这个
-概念：模型输出已被检测器钳在裁剪图内，不存在「露在窗外」的框需要按比例过滤。
-跨窗重复只由 NMS、去重比例与上下两段拼合处理。
-"""
+# 滑窗 / 区域推理的范围枚举、ROI 过滤与结果合并（纯逻辑，无 Qt 与 cv2）。
 import copy
 import math
 from dataclasses import dataclass
@@ -30,23 +17,22 @@ MODES = (MODE_FULL, MODE_WINDOW, MODE_ROI)
 _SCOPE_KEYS = {"mode", "windows", "regions", "reference_size"}
 _WINDOW_KEYS = {"w", "h", "overlap", "overlap_x", "overlap_y",
                 "rows", "cols", "dedup_contain"}
-# 旧版本把 `min_visible`（裁剪侧的最低可见比例）写进过窗口参数。推理侧已不用，
-# 但读旧配置时仍要放行，归一化时丢掉。
+# `min_visible` 属裁剪侧的参数（最低可见比例），推理不使用；读配置时放行，
 _LEGACY_WINDOW_KEYS = {"min_visible"}
 _EDGE_EPS = 1e-6            # 顶点/边命中容差（原图像素坐标）
 # 窗口数上限。重叠逼近窗口尺寸时步长退化为 1，窗口数变成图面积量级：
 # 20000² 配 640 窗口会排出 3.7 亿个窗口，列表没建完就把内存吃光。
-# 这种配置没有实用价值（等于逐像素扫），宁可启动时报错也不让界面假死。
 MAX_WINDOWS = 20000
 
 
 class ScopeError(RuntimeError):
-    """范围配置、ROI 数据或合并参数非法。"""
+    # 范围配置、ROI 数据或合并参数非法。
+    pass
 
 
 @dataclass
 class Region:
-    """一个 ROI：外接矩形（图内）与可选多边形顶点（原图坐标）。"""
+    # 一个 ROI：外接矩形（图内）与可选多边形顶点（原图坐标）。
     bbox: Tuple[float, float, float, float]      # (x1, y1, x2, y2)
     points: Optional[List[List[float]]] = None   # 多边形顶点；矩形为 None
 
@@ -62,27 +48,12 @@ def _finite(value, name):
 
 
 def iter_windows(iw, ih, spec):
-    """枚举滑窗：返回 [(x, y, w, h), ...]，末窗贴边、不越界。
-
-    窗口尺寸与重叠先经 `normalized_window()` 统一钳制（小图缩为整图、
-    重叠不超过 min(cw,ch)-1），再交给 `window_starts()` 排布——数量以实际
-    结果为准，不用 `size_for_count()` 反推（那个函数取整后可能多出一窗）。
-    """
+    # 枚举滑窗：返回 [(x, y, w, h), ...]，末窗贴边、不越界。
     return [t[:4] for t in iter_windows_with_index(iw, ih, spec)]
 
 
 def iter_windows_with_index(iw, ih, spec):
-    """同 `iter_windows()`，但每项多带 `(r, c)` 行列号：`(x, y, w, h, r, c)`。
-
-    行列号都是 1 基、行优先，与数据增强预览里标 `r1c1` 的口径完全一致
-    （那边是 `enumerate(window_starts(...), 1)`）。画布上要给窗口标号时用
-    这个函数，别在渲染层另写一份窗口排布——两处算法一旦漂移，同一个窗口
-    在画布和数据增强里就会显示成不同的号。
-
-    这里刻意不复用 `iter_windows()` 的返回值去反推行列：反推依赖「行优先
-    且每行等长」这个隐含约定，而这里 `len(xs)` 是现成的，不必赌。反过来，
-    `iter_windows()` 只是把序号切掉，两边共用同一份校验与排布，不会漂移。
-    """
+    # 同 `iter_windows()`，但每项多带 `(r, c)` 行列号：`(x, y, w, h, r, c)`。
     try:
         iw, ih = int(iw), int(ih)
     except (TypeError, ValueError):
@@ -129,7 +100,6 @@ def iter_windows_with_index(iw, ih, spec):
     if overlap_x < 0 or overlap_y < 0:
         raise ScopeError("重叠不能为负")
 
-    # fill 不参与推理：范围推理一律贴边不补边，避免把填充色喂给模型
     cw = min(raw_w, iw)
     ch = min(raw_h, ih)
     ox = max(0, min(overlap_x, cw - 1))
@@ -140,7 +110,7 @@ def iter_windows_with_index(iw, ih, spec):
         raise ScopeError(f"行数 {rows} 在当前图像尺寸下不可达，实际为 {len(ys)}")
     if cols is not None and len(xs) != cols:
         raise ScopeError(f"列数 {cols} 在当前图像尺寸下不可达，实际为 {len(xs)}")
-    # 先乘后比，不建列表：这个检查的意义就是别把它建出来
+    # 先乘后比，不建列表：该检查的意义就在于不要把它建出来
     if len(xs) * len(ys) > MAX_WINDOWS:
         raise ScopeError(
             f"窗口数 {len(xs)} × {len(ys)} = {len(xs) * len(ys)} 超过上限 "
@@ -151,11 +121,7 @@ def iter_windows_with_index(iw, ih, spec):
 
 
 def region_bbox(region):
-    """ROI 的外接矩形 (x1, y1, x2, y2)；退化或非有限坐标报错。
-
-    多边形以 `points` 为准，不读可能过期的 x/y/width/height（画布在编辑
-    过程中可能只更新其中一份）。
-    """
+    # ROI 的外接矩形 (x1, y1, x2, y2)；退化或非有限坐标报错。
     if not isinstance(region, dict):
         raise ScopeError(f"ROI 必须是字典：{region!r}")
     shape_type = region.get("shape_type") or "rectangle"
@@ -187,11 +153,7 @@ def region_bbox(region):
 
 
 def iter_regions(regions, image_size):
-    """校验 ROI 列表并裁剪到图内；返回 [Region]。
-
-    空列表、全部非法、与目标图没有有效交集都报错——不能返回空范围让
-    调用方以为「成功但 0 框」（默认覆盖模式会因此删掉原有自动标注）。
-    """
+    # 校验 ROI 列表并裁剪到图内；返回 [Region]。
     if not isinstance(regions, (list, tuple)) or not regions:
         raise ScopeError("选择了区域范围，但没有可用的 ROI")
     try:
@@ -219,12 +181,6 @@ def iter_regions(regions, image_size):
 
 
 def region_contains_box_center(region, box):
-    """框中心是否在 ROI 内（矩形与多边形均含边界）。
-
-    `shape_io.point_in_polygon()` 是纯 ray-casting，落在边或顶点上会判 False；
-    这里先用 `point_line_distance()` 补边界判定，再退回 ray-casting，保持画布
-    命中与贴图规则不变。
-    """
     if region is None or not isinstance(box, dict):
         return False
     try:
@@ -253,10 +209,7 @@ def region_contains_box_center(region, box):
 
 
 def normalize_scope(scope, image_size):
-    """校验并归一化范围配置；None 表示全图（保持既有行为）。
-
-    返回的字典是深拷贝：后台任务不能读到正在被编辑的 `region_boxes`。
-    """
+    # 校验并归一化范围配置；None 表示全图（保持既有行为）。
     if scope is None:
         return None
     if not isinstance(scope, dict):
@@ -287,7 +240,6 @@ def normalize_scope(scope, image_size):
         regions = scope.get("regions")
         if not isinstance(regions, (list, tuple)) or not regions:
             raise ScopeError("区域范围必须提供 ROI")
-        # 深拷贝：ROI 是临时区域，任务运行期间用户还可能继续编辑
         iter_regions(copy.deepcopy(regions), image_size)
         out["regions"] = copy.deepcopy(regions)
 
@@ -304,10 +256,6 @@ def normalize_scope(scope, image_size):
 
 
 def check_reference_size(scope, image_size):
-    """ROI 是按参考图量的，尺寸不符的图不能跑——否则 ROI 会被裁到别的图上。
-
-    缩放 ROI 或返回「成功但 0 框」都不行：默认覆盖模式会因此删掉原有自动标注。
-    """
     if scope is None or "reference_size" not in scope:
         return
     reference = scope["reference_size"]
@@ -329,8 +277,6 @@ PARTIAL_UNION_GROWTH = 2.2
 
 # 小框被另一个框覆盖的比例达到这个值，就认定是重复检出
 DEFAULT_CONTAINMENT = 0.85
-# 跨类别去重的尺寸门槛：小框面积不到大框的这个比例时，视为「大目标里套着
-# 一个小目标」（人站在卡车上、司机在车里），不是重复检出。
 CROSS_LABEL_AREA_RATIO = 0.25
 
 
@@ -339,16 +285,7 @@ def _rect_area(x1, y1, x2, y2):
 
 
 def _containment_ratio(first, second):
-    """小框被另一个框覆盖的比例（交叠 / 小框面积）；同形状才算。
-
-    同类别、跨类别都比：同一处目标被两个窗口分别检成 car 与 truck 时也
-    只能留一个，否则合并结果里会叠着两个标签不同的框。跨类别另加一道尺寸
-    门槛（`CROSS_LABEL_AREA_RATIO`），避免删掉大框里的真实小目标。
-
-    按「小框占并集」写会与 NMS 重复：并集占比 85% 等价于 IoU ≥ 0.70，
-    默认 IoU 0.45 的 NMS 早就把它们删了。这里用「被覆盖比例」，
-    才能抓住「小框几乎整个落在另一个框里、但两者面积差得多」的重复。
-    """
+    # 小框被另一个框覆盖的比例（交叠 / 小框面积）；同形状才算。
     shape_a = first.get("shape_type") or "rectangle"
     shape_b = second.get("shape_type") or "rectangle"
     if shape_a != shape_b:
@@ -363,7 +300,6 @@ def _containment_ratio(first, second):
     if area_a <= 0 or area_b <= 0:
         return 0.0
     if first.get("label") != second.get("label"):
-        # 跨类别只处理「尺寸相当」的两框：面积差得多说明小框是框里的真实小目标
         if min(area_a, area_b) / max(area_a, area_b) < CROSS_LABEL_AREA_RATIO:
             return 0.0
     inter = _rect_area(max(ax1, bx1), max(ay1, by1), min(ax2, bx2), min(ay2, by2))
@@ -371,12 +307,7 @@ def _containment_ratio(first, second):
 
 
 def _drop_contained(boxes, threshold):
-    """小框被另一个框覆盖的比例 ≥ 阈值时删掉小的（不分类别）。
-
-    面积不同留大的那个；面积相同留分数高的那个——所以先按分数降序，让每个
-    重复对里的高分框排在前面。大框里套一个真实小目标（人站在卡车上）覆盖
-    比例只有一成，不会被删。`threshold <= 0` 表示关闭这层去重。
-    """
+    # 小框被另一个框覆盖的比例 ≥ 阈值时删掉小的（不分类别）。
     if threshold <= 0:
         return boxes
     alive = sorted(boxes, key=lambda b: float(b.get("score") or 0.0),
@@ -408,12 +339,7 @@ def _as_rect(box):
 
 
 def _is_split_pair(first, second):
-    """两个框是不是同一目标被窗口边界切成的上下两段。
-
-    条件：同类别、来自不同窗口、横向范围几乎重合、竖向首尾相接、
-    合并后高度不超过较高者的 2.2 倍。竖排的两辆同款车横向范围通常错开，
-    不会被并成一个。
-    """
+    # 两个框是不是同一目标被窗口边界切成的上下两段。
     if first.get("label") != second.get("label"):
         return False
     for box in (first, second):
@@ -437,7 +363,6 @@ def _is_split_pair(first, second):
     if not (1.0 / PARTIAL_SIZE_RATIO <= ratio <= PARTIAL_SIZE_RATIO):
         return False
 
-    # 必须是「上下两段」：竖直方向基本错开。横向并排的重复框交给 NMS，
     # 不能在这里拼成一个大框
     overlap_y = min(ay2, by2) - max(ay1, by1)
     if overlap_y / min(a_h, b_h) > 0.5:
@@ -452,7 +377,7 @@ def _is_split_pair(first, second):
 
 
 def _merge_split_pairs(boxes):
-    """把被切开的两段并成整框；分数取较高者，其余字段沿用高分那份。"""
+    # 把被切开的两段并成整框；分数取较高者，其余字段沿用高分那份。
     ordered = sorted(boxes, key=lambda b: float(b.get("score", 0.0)),
                      reverse=True)
     alive = [True] * len(ordered)
@@ -479,12 +404,7 @@ def _merge_split_pairs(boxes):
 
 def merge_scope_results(chunks, iou_threshold=DEFAULT_IOU, image_size=None,
                         containment=DEFAULT_CONTAINMENT):
-    """把各窗口/各 ROI 的结果合并到原图坐标，按类别 NMS 去重。
-
-    chunks: [(offset_x, offset_y, [box, ...]), ...]，box 是 `detect()` 返回的
-    裁剪图坐标框。偏移在缩放之后加（`detect()` 已完成去 padding 与缩放），
-    每个框只加一次，再加 ROI 偏移一次（调用方把两者相加后传入）。
-    """
+    # 把各窗口/各 ROI 的结果合并到原图坐标，按类别 NMS 去重。
     merged = []
     for chunk_index, chunk in enumerate(chunks or []):
         if not chunk or len(chunk) != 3:
@@ -525,7 +445,6 @@ def merge_scope_results(chunks, iou_threshold=DEFAULT_IOU, image_size=None,
                 # 形状留在窗口坐标里，跨窗合并后整片位移
                 shifted = [[float(p[0]) + dx, float(p[1]) + dy]
                            for p in box["points"]]
-                # 旋转框不逐点钳制：那样会把矩形剪成四边形，四角不再垂直
                 if image_size is not None and box.get("shape_type") != "rotation":
                     for point in shifted:
                         point[0] = min(max(0.0, point[0]), iw)

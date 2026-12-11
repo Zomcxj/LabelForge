@@ -1,6 +1,4 @@
-"""
-事件处理混入 - 负责键盘、窗口事件和绘制模式切换
-"""
+# 事件处理混入 - 负责键盘、窗口事件和绘制模式切换。
 import os
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtCore import Qt
@@ -11,17 +9,17 @@ from ..ui.i18n import t as tr
 
 
 class EventHandlerMixin:
-    """事件处理混入类 - 键盘事件、事件过滤器、绘制模式、背景图切换"""
+    # 事件处理混入类 - 键盘事件、事件过滤器、绘制模式、背景图切换。
 
     def _get_shortcut(self, action):
-        """获取快捷键配置"""
+        # 获取快捷键配置。
         sc = getattr(self, 'shortcut_config', None)
         if sc is not None and sc:
             return sc.get(action, SHORTCUT_CONFIG.get(action, ''))
         return SHORTCUT_CONFIG.get(action, '')
 
     def setup_shortcuts(self):
-        """用 QShortcut 注册所有快捷键（全局生效，不受焦点影响）"""
+        # 用 QShortcut 注册所有快捷键（全局生效，不受焦点影响）。
         action_handlers = {
             'prev_image': lambda: self.switch_background(-1),
             'next_image': lambda: self.switch_background(1),
@@ -79,7 +77,7 @@ class EventHandlerMixin:
         self._update_shortcut_status_label()
 
     def _update_shortcut_status_label(self):
-        """刷新顶部快捷键提示条"""
+        # 刷新顶部快捷键提示条。
         label = getattr(self, 'shortcut_status_label', None)
         if label is None:
             return
@@ -104,7 +102,7 @@ class EventHandlerMixin:
         label.setText("  |  ".join(parts))
 
     def update_shortcuts(self):
-        """快捷键配置变更后重新注册"""
+        # 快捷键配置变更后重新注册。
         for sc in getattr(self, '_shortcuts', []):
             sc.setEnabled(False)
             sc.deleteLater()
@@ -214,11 +212,11 @@ class EventHandlerMixin:
             self.canvas.update()
 
     def keyPressEvent(self, event):
-        """键盘按下事件"""
+        # 键盘按下事件。
         super().keyPressEvent(event)
 
     def installEventFilterRecursive(self, widget):
-        """递归安装事件过滤器"""
+        # 递归安装事件过滤器。
         widget.installEventFilter(self)
         for child in widget.children():
             self.installEventFilterRecursive(child)
@@ -246,7 +244,7 @@ class EventHandlerMixin:
         return True
 
     def toggle_draw_mode(self):
-        """切换矩形绘制模式"""
+        # 切换矩形绘制模式。
         self._begin_draw_mode('rectangle')
 
     def toggle_polygon_mode(self):
@@ -259,7 +257,7 @@ class EventHandlerMixin:
         self._begin_draw_mode('rotation')
 
     def rotate_selected_box(self, direction):
-        """键盘旋转选中的 OBB：direction=+1 顺时针，-1 逆时针，步长取 OBB_CONFIG。"""
+        # 键盘旋转选中的 OBB：direction=+1 顺时针，-1 逆时针，步长取 OBB_CONFIG。
         from ..core.config import OBB_CONFIG
         box_index = getattr(self.canvas, 'selected_box', None)
         if box_index is None or not (0 <= box_index < len(self.detection_boxes)):
@@ -289,7 +287,7 @@ class EventHandlerMixin:
         self.canvas.update()
 
     def switch_background(self, direction):
-        """切换背景图"""
+        # 切换背景图。
         if self._is_delete_view:
             if not hasattr(self, '_delete_files') or not self._delete_files:
                 return
@@ -316,7 +314,7 @@ class EventHandlerMixin:
             self.switch_background_to_index(new_index)
 
     def _next_visible_background_index(self, direction, step=1):
-        """找下一张背景图的下标，跳过被标注筛选隐藏的行。"""
+        # 找下一张背景图的下标，跳过被标注筛选隐藏的行。
         if not self.background_images:
             return None
         n = len(self.background_images)
@@ -361,7 +359,7 @@ class EventHandlerMixin:
         return visible_indexes[new_pos]
 
     def switch_background_to_index(self, new_index):
-        """切换到指定索引的背景图"""
+        # 切换到指定索引的背景图。
         if not self.background_images:
             return
 
@@ -409,11 +407,11 @@ class EventHandlerMixin:
         self.canvas.update()
 
     def on_labels_checkbox_changed(self):
-        """标签复选框变化"""
+        # 标签复选框变化。
         self.canvas.update()
 
     def label_list_item_pressed(self, item):
-        """标签列表按下：按住高亮对应框；松开由 clicked 清除。两种模式一致。"""
+        # 标签列表按下：按住高亮对应框；松开由 clicked 清除。两种模式一致。
         try:
             if item is None:
                 return
@@ -451,7 +449,7 @@ class EventHandlerMixin:
             self._log_error(f"label_list_item_pressed 错误: {e}\n{error_msg}")
 
     def label_list_item_clicked(self, item):
-        """标签列表松开：取消按住高亮（两种模式一致）。"""
+        # 标签列表松开：取消按住高亮（两种模式一致）。
         try:
             self.pressed_label = None
             self.pressed_box_index = None
@@ -473,7 +471,7 @@ class EventHandlerMixin:
             label_list.blockSignals(False)
 
     def sync_label_list_to_box(self, box_index):
-        """画布选中检测框时，同步右侧标签列表高亮对应行。"""
+        # 画布选中检测框时，同步右侧标签列表高亮对应行。
         label_list = getattr(self, 'label_list', None)
         if label_list is None:
             return

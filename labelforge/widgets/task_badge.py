@@ -1,4 +1,4 @@
-"""标签列表行右侧的标注任务徽标（det / seg / pose / obb）。"""
+# 标签列表行右侧的标注任务徽标（det / seg / pose / obb）。
 from PySide6.QtCore import Qt, QRect, QSize
 from PySide6.QtGui import QColor, QPainter, QPen, QFontMetrics
 from PySide6.QtWidgets import QStyledItemDelegate
@@ -14,7 +14,7 @@ TASK_BADGE_COLORS = {
 
 
 class TaskBadgeDelegate(QStyledItemDelegate):
-    """在列表项文字右侧绘制任务徽标，不改动原文本。"""
+    # 在列表项文字右侧绘制任务徽标，不改动原文本。
 
     PADDING = 4
     MARGIN = 4

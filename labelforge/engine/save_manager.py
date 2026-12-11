@@ -1,6 +1,4 @@
-"""
-保存管理器模块 - 处理贴图保存、JSON 生成等逻辑
-"""
+# 保存管理器模块 - 处理贴图保存、JSON 生成等逻辑。
 
 import os
 import json
@@ -18,7 +16,7 @@ if TYPE_CHECKING:
 
 
 class _SyncTitleBarDialog(QDialog):
-    """标题栏同步的对话框"""
+    # 标题栏同步的对话框。
     def __init__(self, msg_type, title, text, parent=None):
         super().__init__(parent)
         self.setWindowTitle(title)
@@ -73,7 +71,7 @@ class _SyncTitleBarDialog(QDialog):
 
 
 def _show_messagebox(msg_type, parent, title, text):
-    """显示同步标题栏颜色的对话框"""
+    # 显示同步标题栏颜色的对话框。
     from ..ui import i18n
     tr = i18n.t
     dialog = _SyncTitleBarDialog(msg_type, tr(title), tr(text), parent)
@@ -81,11 +79,7 @@ def _show_messagebox(msg_type, parent, title, text):
 
 
 class SaveManagerMixin:
-    """写盘路径共用的贴图转换：贴图项 -> LabelMe shape、贴图项 -> 合成图。
-
-    写盘路径（当前图保存、保存全部、sidecar）都从这里取：形状、融合参数与
-    角度只有一套口径，否则同一张图换个入口保存就和画布对不上。
-    """
+    # 写盘路径共用的贴图转换：贴图项 -> LabelMe shape、贴图项 -> 合成图。
 
     #: 泊松融合时贴图四周要留的边界像素（cv2.seamlessClone 需要 mask 外的
     #: 一圈参考像素；留不出来就退回普通合成）
@@ -93,7 +87,6 @@ class SaveManagerMixin:
 
     @staticmethod
     def _paste_item_to_shape(item):
-        """贴图项 -> LabelMe shape。角度为 0 写矩形，否则写旋转框。"""
         from .shape_io import labelme_shape_from_box
         x, y, w, h = item.rect_tuple()
         box = {"label": item.label, "x": x, "y": y, "width": w, "height": h}
@@ -106,7 +99,7 @@ class SaveManagerMixin:
 
     @staticmethod
     def _item_rgba(item):
-        """贴图本体 -> (H, W, 4) uint8，按外接框尺寸取样。"""
+        # 贴图本体 -> (H, W, 4) uint8，按外接框尺寸取样。
         from .paste_fusion import pixmap_to_rgba
         x, y, w, h = item.rect_tuple()
         return pixmap_to_rgba(item.pixmap, max(1, int(round(w))),
@@ -114,7 +107,7 @@ class SaveManagerMixin:
 
     @classmethod
     def _draw_paste_item_on(cls, painter, item):
-        """把一张贴图画到 painter 上；有角度时绕外接框中心旋转。"""
+        # 把一张贴图画到 painter 上；有角度时绕外接框中心旋转。
         x, y, w, h = item.rect_tuple()
         if not item.angle:
             painter.drawPixmap(QRectF(x, y, w, h).toRect(), item.pixmap)
@@ -128,20 +121,13 @@ class SaveManagerMixin:
 
     @classmethod
     def _draw_paste_items_on(cls, painter, items):
-        """把贴图按外接框角度画到合成画布上。
-
-        泊松融合要写回像素，只在 `_compose_pastes()` 里做——这里纯粹是绘制。
-        """
+        # 把贴图按外接框角度画到合成画布上。
         for raw in items:
             cls._draw_paste_item_on(painter, as_paste_item(raw))
 
     @classmethod
     def _compose_pastes(cls, image, items):
-        """在 QImage 上合成所有贴图，必要时做泊松融合（A5，仅保存时生效）。
-
-        普通项目走 painter 绘制；泊松要写回像素，所以先把 painter 收尾、
-        混合完再重开，保证与列表顺序一致。
-        """
+        # 在 QImage 上合成所有贴图，必要时做泊松融合（A5，仅保存时生效）。
         from ..core.config import PASTE_FUSION_CONFIG
         seamless = bool(PASTE_FUSION_CONFIG.get('seamless'))
         painter = QPainter(image)
@@ -160,14 +146,6 @@ class SaveManagerMixin:
 
     @classmethod
     def _seamless_blend_into(cls, image, item):
-        """把一张贴图用泊松融合写进 image；返回是否已经画过这张贴图。
-
-        返回 False 表示「什么都没画」，调用方仍需要走普通绘制；返回 True 表示
-        贴图已经落在 image 上（混合成功，或混合失败后按普通合成落笔）。
-
-        只有贴图本体参与混合，透明像素不进 mask。
-        旋转过的贴图不做泊松（seamlessClone 只支持轴对齐落笔）。
-        """
         import cv2
         import numpy as np
         from .paste_fusion import bgr_to_qimage, qimage_to_bgr
@@ -216,21 +194,19 @@ class SaveManagerMixin:
 
 
 class SaveManager(SaveManagerMixin, QObject):
-    """保存管理器 - 管理贴图的保存操作"""
+    # 保存管理器 - 管理贴图的保存操作。
 
     # 信号：保存完成后通知编辑器刷新 UI
     save_completed = Signal()
     label_list_changed = Signal()
 
     def __init__(self, editor: "EditorProtocol", parent=None):
-        """
-        :param editor: 实现 EditorProtocol 的编辑器实例
-        """
+        # :param editor: 实现 EditorProtocol 的编辑器实例。
         super().__init__(parent)
         self.editor = editor
     
     def get_save_info(self):
-        """获取保存信息"""
+        # 获取保存信息。
         if self.editor.current_background is None or self.editor.current_background_index < 0:
             return None
         
@@ -259,7 +235,7 @@ class SaveManager(SaveManagerMixin, QObject):
         return self.get_save_info()
 
     def auto_save_background(self):
-        """自动保存合成图（B）"""
+        # 自动保存合成图（B）。
         save_info = self._get_save_info_or_none()
         if not save_info:
             return
@@ -278,17 +254,13 @@ class SaveManager(SaveManagerMixin, QObject):
 
     @staticmethod
     def _new_composite(background):
-        """建一张白底 QImage：合成图在这里画，泊松融合才好写回像素。
-
-        用 RGB32（不带 alpha）与旧的 `QPixmap` 合成图保持同一落盘格式：
-        成品是白底不透明的图，多出的 alpha 通道只会让 PNG 变大。
-        """
+        # 建一张白底 QImage：合成图在这里画，泊松融合才好写回像素。
         image = QImage(background.size(), QImage.Format_RGB32)
         image.fill(QColor(255, 255, 255))
         return image
 
     def auto_save_project(self):
-        """自动保存 JSON（P）"""
+        # 自动保存 JSON（P）。
         save_info = self._get_save_info_or_none()
         if not save_info:
             return
@@ -296,7 +268,7 @@ class SaveManager(SaveManagerMixin, QObject):
         self.save_json(file_path, base_name, prefix)
     
     def save_canvas(self):
-        """保存当前画布"""
+        # 保存当前画布。
         from ..ui.dialogs import SaveTipDialog
 
         if self.editor._is_delete_view:
@@ -331,22 +303,7 @@ class SaveManager(SaveManagerMixin, QObject):
         SaveTipDialog.show_save_tip(self.editor, file_path, save_success and os.path.exists(file_path))
 
     def save_current_json(self):
-        """仅保存当前图的标注 JSON，用于切图和关闭窗口时的保底写入。
-
-        标注模式：有框时保存；框被清空但 sidecar JSON 已经存在时也保存，
-        用来把空标签写进去。从没标注过的图不会因此新建一份空 JSON。
-
-        画布被清空时（默认行为，可在「选项」里关掉）删除已存在的
-        sidecar JSON：留着空 json 会让「这张图没标过」变成「这张图标过但
-        一个标签都没有」，下游训练/统计都得额外分辨这两种情况。
-
-        判空以 json 原文的 `shapes` 为准，不看内存里的 `detection_boxes`。
-        内存状态会漏判两类真有内容的文件，而这是删用户数据：
-          1. 贴图写在 `canvas_items`，不进 `detection_boxes`；
-          2. 工具解析不出的 shape（如 `points` 为空的多边形）载入后不产生框。
-        两者都会让「非空 json」看起来像空画布。读原文则一律保留。
-        读不出来（损坏）也保留——无法证明为空时不删。
-        """
+        # 仅保存当前图的标注 JSON，用于切图和关闭窗口时的保底写入。
         if self.editor._is_delete_view:
             return
         mode = getattr(self.editor, 'edit_mode', 'annotate')
@@ -365,7 +322,6 @@ class SaveManager(SaveManagerMixin, QObject):
             if json_exists and not has_boxes and self._json_shapes_empty(json_path):
                 if getattr(self.editor, '_delete_empty_json_on_switch', True):
                     if self._delete_sidecar_json(json_path):
-                        # 图标要跟着改，否则列表行仍显示「空标签」的橙色圆环，
                         # 看起来像没有删除。保存路径本来就有这一步。
                         refresh = getattr(self.editor,
                                           '_refresh_background_item_status', None)
@@ -394,17 +350,6 @@ class SaveManager(SaveManagerMixin, QObject):
 
     @staticmethod
     def _json_shapes_empty(json_path):
-        """sidecar json 的 `shapes` 是否确实为空（可以安全删除）。
-
-        只有读成功且 `shapes` 是非空列表以外的东西才算空。以下情况一律
-        返回 False（= 不删），因为无法证明它没有内容：
-        - 文件读不出来 / 不是合法 JSON；
-        - 顶层不是对象，或没有 `shapes` 键；
-        - `shapes` 不是列表。
-
-        注意 `shapes: []`（真正的空标签）返回 True，而 `shapes` 里有任何
-        条目（含贴图、含解析不出的 shape）都返回 False。
-        """
         try:
             with open(json_path, 'r', encoding='utf-8') as f:
                 data = json.load(f)
@@ -420,13 +365,7 @@ class SaveManager(SaveManagerMixin, QObject):
         return len(shapes) == 0
 
     def _delete_sidecar_json(self, json_path):
-        """删除空的 sidecar JSON；失败只记日志，不打断切图。
-
-        返回是否真的删掉了（调用方据此决定要不要刷新列表图标）。
-
-        切图是高频动作，删不掉（只读盘、被占用）也不该弹窗拦住用户；
-        下次切回来若仍是空画布还会再试一次。
-        """
+        # 删除空的 sidecar JSON；失败只记日志，不打断切图。
         try:
             os.remove(json_path)
         except OSError as exc:
@@ -439,7 +378,7 @@ class SaveManager(SaveManagerMixin, QObject):
         return True
     
     def save_all_canvas(self):
-        """保存所有画布"""
+        # 保存所有画布。
         from ..ui.dialogs import ProgressDialogFactory
 
         if self.editor._is_delete_view or self.editor._busy:
@@ -542,11 +481,7 @@ class SaveManager(SaveManagerMixin, QObject):
     
     @staticmethod
     def _deduplicate_rectangles(items, get_rect):
-        """按列表顺序保留首个 IoU 达 98% 的对象；带 label 的按类别分别去重。
-
-        类别必须参与去重：推理结果里不同类别的框常常高度重合，纯几何去重会把
-        它们静默删掉，保存/重载后标注数量就对不上了。
-        """
+        # 按列表顺序保留首个 IoU 达 98% 的对象；带 label 的按类别分别去重。
         kept = []
         for item in items:
             rect = get_rect(item)
@@ -571,7 +506,7 @@ class SaveManager(SaveManagerMixin, QObject):
 
     def save_json(self, image_path, image_name, label_prefix, canvas_items=None,
                  image_width=None, image_height=None, current_index=None):
-        """生成并保存 JSON 文件"""
+        # 生成并保存 JSON 文件。
         if self.editor._is_delete_view:
             return
         if getattr(self.editor, '_lint_removal_busy', False):
@@ -584,7 +519,6 @@ class SaveManager(SaveManagerMixin, QObject):
         json_path = os.path.splitext(image_path)[0] + '.json'
         
         items_to_use = canvas_items if canvas_items is not None else self.editor.canvas_items
-        # 入参可能来自旧三元组（撤销栈、外部调用方），统一归一化后再用
         items_to_use = [as_paste_item(entry) for entry in items_to_use]
         width = image_width if image_width is not None else (
             self.editor.current_background.width() if self.editor.current_background else 0
@@ -596,7 +530,6 @@ class SaveManager(SaveManagerMixin, QObject):
         items_to_use = self._deduplicate_rectangles(
             items_to_use,
             # 外接框可以是 QRectF，也可以是四元组；去重只认几何，
-            # 统一成 QRectF 免得四元组在 `.x()` 上炸。
             lambda item: QRectF(*item.rect_tuple()),
         )
         if canvas_items is None:

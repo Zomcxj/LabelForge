@@ -1,8 +1,4 @@
-"""一键推理的进度小窗：不阻塞主窗口，可取消。
-
-取消后已跑完的图结果仍然保留（worker 收到 cancel 后停止取下一张）。
-日志滚动显示，只留最近若干行；用户往上翻看历史时新结果不会把他拽回底部。
-"""
+# 一键推理的进度小窗：不阻塞主窗口，可取消。
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QProgressBar,
@@ -19,7 +15,7 @@ LOG_LINES = 5
 
 
 class InferenceProgressDialog(QDialog):
-    """批量推理进度；取消按钮发 cancelled 信号。"""
+    # 批量推理进度；取消按钮发 cancelled 信号。
 
     cancelled = Signal()
 
@@ -48,7 +44,6 @@ class InferenceProgressDialog(QDialog):
         self.log_area = QTextEdit()
         self.log_area.setReadOnly(True)
         self.log_area.setObjectName("logArea")
-        # 只保留最后几行，避免整批推理把内存和重绘都拖垮
         self.log_area.document().setMaximumBlockCount(LOG_LINES)
         self.log_area.setFixedHeight(96)
         layout.addWidget(self.log_area)
@@ -78,7 +73,7 @@ class InferenceProgressDialog(QDialog):
         sync_titlebar(self)
 
     def refresh_theme(self):
-        """主窗口切换主题后重新上色，并同步系统标题栏。"""
+        # 主窗口切换主题后重新上色，并同步系统标题栏。
         self._apply_style()
         sync_titlebar(self)
 
@@ -92,11 +87,7 @@ class InferenceProgressDialog(QDialog):
         self.cancel_btn.setEnabled(True)
 
     def set_progress(self, done, total, name, boxes=None, elapsed_ms=None):
-        """更新进度并追加一行日志。
-
-        boxes/elapsed_ms 是这一张自己的结果，缺省时只更新进度条
-        （单张推理没有日志区需求，走同一条路径也不会出错）。
-        """
+        # 更新进度并追加一行日志。
         self.progress.setMaximum(max(1, int(total)))
         self.progress.setValue(int(done))
         self.status_label.setText(f"{done}/{total} · {name}")
@@ -110,7 +101,6 @@ class InferenceProgressDialog(QDialog):
             f"[{beijing_timestamp()}] {name} · {int(boxes)} {tr('个框')}{cost}")
 
     def _append_log(self, line):
-        """追加一行；用户已在翻历史时不把他拽回底部。"""
         bar = self.log_area.verticalScrollBar()
         at_bottom = bar.value() >= bar.maximum() - 2
         self.log_area.append(line)
@@ -131,7 +121,6 @@ class InferenceProgressDialog(QDialog):
         self.cancelled.emit()
 
     def closeEvent(self, event):
-        """点窗口的 × 等同于取消，避免任务在后台无声跑完。"""
         if self.cancel_btn.isEnabled():
             self._on_cancel()
         super().closeEvent(event)

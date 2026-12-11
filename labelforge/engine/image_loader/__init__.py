@@ -1,10 +1,4 @@
-"""图片加载包 —— 向后兼容聚合入口。
-
-原 image_loader.py 按职责拆为 status / scan / mixin 三个子模块，
-本模块把三者的公开面完整再导出，外部 `from ...engine.image_loader import X`
-无需改动。模块级名字 json/os/QFileDialog/QMessageBox 一并暴露，供既有
-测试 monkeypatch 使用。
-"""
+# 图片加载包 —— 向后兼容聚合入口。
 import json
 import os
 

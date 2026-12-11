@@ -1,6 +1,4 @@
-"""
-对话框模块 - 定义各种对话框
-"""
+# 对话框模块 - 定义各种对话框。
 import os
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QListWidget,
@@ -16,7 +14,7 @@ from .dwm import set_titlebar_dark
 
 
 class LabelSelectionDialog(QDialog):
-    """标签选择对话框（标注绘制 / 修改标签共用）。"""
+    # 标签选择对话框（标注绘制 / 修改标签共用）。
 
     def __init__(self, parent=None, labels=None, anchor_rect=None,
                  title=None, initial_text="", anchor_pos=None,
@@ -45,10 +43,7 @@ class LabelSelectionDialog(QDialog):
             self.new_label_input.setText(str(initial_text))
             self.new_label_input.selectAll()
         # 输入框里的预填值是旧名，不代表实际选择。点列表里的另一个标签
-        # 才是明确选择——但只认「输入框非空」的话，点列表不会生效
         # （改名场景里表现为改动无效，因为返回的仍是旧名、判定为无变化）。
-        # 这里记录输入框是否被真正编辑过：编辑过以输入框为准，
-        # 否则以列表选中项为准。
         self._input_edited = False
         self.new_label_input.textEdited.connect(self._on_input_edited)
         top_layout.addWidget(self.new_label_input, 1)
@@ -90,23 +85,13 @@ class LabelSelectionDialog(QDialog):
 
         if self.label_list.count() > 0:
             self.label_list.setCurrentRow(current_row)
-        # 点列表 = 用户的明确选择，此后不该再被输入框里的旧名盖过。
         # 连的是 currentRowChanged：点选会走它，setCurrentRow 也会，但
-        # `_input_edited` 只在用户真的敲了字之后才为真，所以在放好初始
-        # 选中之后再连、且这里只做「清空输入框编辑标记」这一件事。
         self.label_list.itemClicked.connect(self._on_list_item_picked)
 
     def _on_input_edited(self, _text):
-        """用户在输入框里敲过字：从此以输入框为准。"""
         self._input_edited = True
 
     def _on_list_item_picked(self, _item):
-        """用户点了列表里的标签：以列表为准。
-
-        只把「输入框被编辑过」的标记清掉，不清空输入框内容——用户可能
-        先在输入框里打了半截又改主意去点列表，这时候把他打的字抹掉更烦人。
-        取值优先级由 `get_selected_label()` 依据这个标记决定。
-        """
         self._input_edited = False
 
     def showEvent(self, event):
@@ -115,7 +100,7 @@ class LabelSelectionDialog(QDialog):
         self._sync_titlebar()
 
     def _position_dialog(self):
-        """优先 anchor_rect（画布框）→ anchor_pos（光标）→ 父窗口居中。"""
+        # 优先 anchor_rect（画布框）→ anchor_pos（光标）→ 父窗口居中。
         from PySide6.QtCore import QPoint
 
         if self.anchor_rect is not None and self.parent() is not None:
@@ -143,19 +128,11 @@ class LabelSelectionDialog(QDialog):
     
     @staticmethod
     def _extract_pure_label(label_text):
-        """从标签文本中提取纯标签名称"""
+        # 从标签文本中提取纯标签名称。
         return extract_label_name(label_text)
     
     def get_selected_label(self):
-        """获取选中的标签。
-
-        取值优先级按「用户最后动过谁」决定，而不是「输入框非空就用输入框」：
-
-        - 用户在输入框里敲过字（`_input_edited`）→ 用输入框的内容（打新标签）；
-        - 否则用户在列表里点了某项 → 用列表项（改名时从已有标签里挑一个，
-          这正是「把 drone 改成 Drone」走的路）；
-        - 都没有 → 退回输入框的原有内容（可能是预填的旧名），与旧行为一致。
-        """
+        # 获取选中的标签。
         input_text = self.new_label_input.text().strip()
         selected_items = self.label_list.selectedItems()
         if self._input_edited and input_text:
@@ -176,7 +153,7 @@ class LabelSelectionDialog(QDialog):
     def select_label(parent, labels, anchor_rect=None, title=None,
                      initial_text="", anchor_pos=None, show_group=False,
                      current_group_id=None):
-        """静态方法：显示标签选择对话框并返回选中的标签"""
+        # 静态方法：显示标签选择对话框并返回选中的标签。
         dialog = LabelSelectionDialog(
             parent, labels,
             anchor_rect=anchor_rect,
@@ -194,7 +171,7 @@ class LabelSelectionDialog(QDialog):
 
 
 class ProgressDialogFactory:
-    """进度条对话框工厂类"""
+    # 进度条对话框工厂类。
 
     @staticmethod
     def create_progress_dialog(parent, title, label_text, maximum):
@@ -243,7 +220,7 @@ class ProgressDialogFactory:
 
 
 class SaveTipDialog:
-    """保存提示对话框"""
+    # 保存提示对话框。
 
     @staticmethod
     def show_save_tip(parent, file_path, success=True):

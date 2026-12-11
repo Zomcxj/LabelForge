@@ -1,24 +1,16 @@
-"""
-撤销/重做模块 - 操作历史管理
-"""
+# 撤销/重做模块 - 操作历史管理。
 from ..core.config import UNDO_CONFIG
 
 
 def _copy_box(box):
-    """浅拷贝单个框，但 points 逐点复制。
-
-    顶点编辑（加/删/拖）都是原地改 points 列表；快照若与源共享
-    同一个列表，撤销就救不回来。只有带 points 键的框（多边形/OBB）才
-    复制，矩形 dict 的形状不得改变（下游用 'points' in box 区分形状）。
-    不整体 deepcopy：框里可能挂 QPixmap 等重对象，快照刻意不复制它们。
-    """
+    # 浅拷贝单个框，但 points 逐点复制。
     if "points" in box:
         return dict(box, points=[list(p) for p in box.get("points") or []])
     return dict(box)
 
 
 class UndoManager:
-    """撤销/重做管理器"""
+    # 撤销/重做管理器。
 
     def __init__(self):
         self._undo_stack = []
@@ -26,7 +18,7 @@ class UndoManager:
         self._max_history = UNDO_CONFIG['max_history']
 
     def save_state(self, canvas_items, detection_boxes):
-        """保存当前状态（浅拷贝，不复制 QPixmap；points 按值复制）"""
+        # 保存当前状态（浅拷贝，不复制 QPixmap；points 按值复制）。
         state = {
             'canvas_items': list(canvas_items),
             'detection_boxes': [_copy_box(b) for b in detection_boxes],
@@ -37,7 +29,7 @@ class UndoManager:
         self._redo_stack.clear()
 
     def undo(self, canvas_items, detection_boxes):
-        """撤销"""
+        # 撤销。
         if not self._undo_stack:
             return canvas_items, detection_boxes
 
@@ -51,7 +43,7 @@ class UndoManager:
         return prev_state['canvas_items'], prev_state['detection_boxes']
 
     def redo(self, canvas_items, detection_boxes):
-        """重做"""
+        # 重做。
         if not self._redo_stack:
             return canvas_items, detection_boxes
 

@@ -208,11 +208,7 @@ class Augmenter:
         return results
 
     def _apply_crop(self, original_image, boxes, crop_spec, base, ext, results):
-        """滑窗裁剪 1→N：产出全部非空窗口（空窗无条件丢弃）。返回产出数。
-
-        crop_spec['fill'] 为真时：窗口尺寸不钳到图像内、按等步长网格排布，
-        末行/末列越出图像的部分以 fill_rgb 补齐，命名追加 _pad。
-        """
+        # 滑窗裁剪 1→N：产出全部非空窗口（空窗无条件丢弃）。返回产出数。
         iw, ih = original_image.width(), original_image.height()
         cw, ch, ov_x, ov_y = normalized_window_axes(iw, ih, crop_spec)
         min_vis = float(crop_spec.get("min_visible", 0.7))
@@ -248,7 +244,7 @@ class Augmenter:
 
     @staticmethod
     def _crop_window(original_image, x0, y0, cw, ch, rgb):
-        """切取窗口；rgb 给定时，窗口越出图像边缘的部分以该 RGB 补齐。"""
+        # 切取窗口；rgb 给定时，窗口越出图像边缘的部分以该 RGB 补齐。
         if rgb is None or (x0 + cw <= original_image.width()
                            and y0 + ch <= original_image.height()):
             return original_image.copy(x0, y0, cw, ch)
@@ -260,11 +256,7 @@ class Augmenter:
         return win
 
     def _build_kwargs(self, cls, ranges, mode):
-        """把每个参数的采样区间随机取一个值。
-
-        取整还是保留小数由构造签名的默认值决定，不再按类名逐条特判：
-        参数名与算子类始终是同一份定义，改名不会让这里静默失效。
-        """
+        # 把每个参数的采样区间随机取一个值。
         sig = inspect.signature(cls.__init__)
         kwargs = {}
         for pname, spec in ranges.items():

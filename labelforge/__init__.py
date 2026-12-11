@@ -1,6 +1,4 @@
-"""
-LabelForge 图像标注工具包。
-"""
+# LabelForge 图像标注工具包。
 
 from .ui.main_window import ImageEditor, main
 

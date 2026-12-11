@@ -1,4 +1,4 @@
-"""选项弹窗的界面构建混入类。"""
+# 选项弹窗的界面构建混入类。
 from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout, QPushButton, QFrame
 from PySide6.QtCore import Qt, QTimer, QPoint
 from ..theme import ThemeManager
@@ -9,10 +9,10 @@ from ..segmented_control import AnimatedSegmentedControl
 
 
 class OptionsPopupMixin:
-    """选项弹窗的控件与行为。"""
+    # 选项弹窗的控件与行为。
 
     def _create_options_menu(self, layout):
-        """创建选项下拉菜单按钮"""
+        # 创建选项下拉菜单按钮。
 
         self.mode_seg = QFrame()
         self.mode_seg.setObjectName("modeSeg")
@@ -234,11 +234,7 @@ class OptionsPopupMixin:
         self._refresh_options_popup_texts()
 
     def _refresh_options_menu_texts(self):
-        """按每项自己记的 i18n 键重刷文字与快捷键。
-
-        文字来源只有这一处，翻译模块直接调它，不再各自维护并列的硬编码列表，
-        否则两边一旦不同步就会整体错位。
-        """
+        # 按每项自己记的 i18n 键重刷文字与快捷键。
         from .. import i18n
         for action, _checkbox, shortcut_action, text_key in getattr(
                 self, '_menu_actions', []):
@@ -264,7 +260,7 @@ class OptionsPopupMixin:
         self.options_menu.show()
 
     def _on_canvas_copy_menu_changed(self, checked):
-        """切换画布图片复制功能（仅保留在顶部选项菜单中）。"""
+        # 切换画布图片复制功能（仅保留在顶部选项菜单中）。
         self._canvas_image_copy_enabled = bool(checked)
         if hasattr(self, 'canvas_copy_action'):
             self.canvas_copy_action.setChecked(self._canvas_image_copy_enabled)
@@ -272,7 +268,7 @@ class OptionsPopupMixin:
         config_manager.save_all(canvas_image_copy_enabled=self._canvas_image_copy_enabled)
 
     def _on_magnifier_menu_changed(self, checked):
-        """切换窗口放大器，直接重绘画布即可生效。"""
+        # 切换窗口放大器，直接重绘画布即可生效。
         self._magnifier_enabled = bool(checked)
         if hasattr(self, 'magnifier_action'):
             self.magnifier_action.setChecked(self._magnifier_enabled)
@@ -282,7 +278,7 @@ class OptionsPopupMixin:
             self.canvas.update()
 
     def _on_relative_path_menu_changed(self, checked):
-        """切换背景列表的相对路径显示，并立即刷新列表文本。"""
+        # 切换背景列表的相对路径显示，并立即刷新列表文本。
         self._relative_path_display = bool(checked)
         if hasattr(self, 'relative_path_action'):
             self.relative_path_action.setChecked(self._relative_path_display)
@@ -292,11 +288,6 @@ class OptionsPopupMixin:
             self._refresh_background_path_texts()
 
     def _on_delete_empty_json_menu_changed(self, checked):
-        """切换「空标签文件删除」。
-
-        只改标志位，不删也不补任何已存在的 json：这是切图时的行为开关，
-        下次切图才生效。否则一关掉就得凭空生成大量空 json 才算「一致」。
-        """
         self._delete_empty_json_on_switch = bool(checked)
         if hasattr(self, 'delete_empty_json_action'):
             self.delete_empty_json_action.setChecked(self._delete_empty_json_on_switch)
@@ -305,23 +296,23 @@ class OptionsPopupMixin:
             delete_empty_json_on_switch=self._delete_empty_json_on_switch)
 
     def _show_memory_records(self):
-        """显示记忆记录弹窗"""
+        # 显示记忆记录弹窗。
         from ..memory_dialog import MemoryRecordsDialog
         MemoryRecordsDialog(self).exec_()
 
     def _validate_size_range(self):
-        """验证尺寸范围，确保最小值不大于最大值"""
+        # 验证尺寸范围，确保最小值不大于最大值。
         min_size = self.min_size_spin.value()
         max_size = self.max_size_spin.value()
         if min_size > max_size:
-            self.status_label.setText("Min cannot exceed Max")
+            self.status_label.setText(tr("最小值不能大于最大值"))
             QTimer.singleShot(2000, lambda: self.status_label.setText(""))
             self.min_size_spin.setValue(max_size)
 
     def _on_min_size_changed(self, value):
-        """最小值变化时更新最大值的范围"""
+        # 最小值变化时更新最大值的范围。
         self.max_size_spin.setMinimum(max(value, 30))
 
     def _on_max_size_changed(self, value):
-        """最大值变化时更新最小值的范围"""
+        # 最大值变化时更新最小值的范围。
         self.min_size_spin.setMaximum(min(value, 100))

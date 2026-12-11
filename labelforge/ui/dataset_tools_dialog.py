@@ -1,13 +1,4 @@
-"""格式转换对话框（自研实现，无外部依赖）
-
-流程:
-1. 选择输入格式 -> 图片目录 + 标注路径（yolo 额外需要 data.yaml）
-2. 可选点击"校验"，只读检查图片/标注/类别一致性
-3. 点击"开始转换"，后台线程写出目标格式，可中途取消
-
-设计约束见 .superpowers/plans/2026-09-14-supervision-integration.md：
-默认不覆盖原始数据，取消或失败不保留半成品。
-"""
+# 格式转换对话框。
 import os
 from datetime import datetime
 
@@ -50,7 +41,7 @@ DEFAULT_TASK = "det"
 
 
 def _format_index(key):
-    """格式键 -> 下拉框索引。"""
+    # 格式键 -> 下拉框索引。
     for index, (_name, fmt_key) in enumerate(FORMAT_CHOICES):
         if fmt_key == key:
             return index
@@ -58,7 +49,7 @@ def _format_index(key):
 
 
 class DatasetToolsDialog(QDialog):
-    """格式转换与校验。"""
+    # 格式转换与校验。
 
     def __init__(self, parent=None, default_folder=None):
         super().__init__(parent)
@@ -151,7 +142,6 @@ class DatasetToolsDialog(QDialog):
         layout.addLayout(btn_row)
 
         # 默认转换方向：LabelMe -> YOLO。必须等 _on_input_format_changed
-        # 依赖的控件都建好之后再设，否则信号会在半初始化状态下触发。
         self._in_combo.setCurrentIndex(_format_index(DEFAULT_INPUT_FORMAT))
         self._out_combo.setCurrentIndex(_format_index(DEFAULT_OUTPUT_FORMAT))
         for idx, (_name, key) in enumerate(TASK_CHOICES):
@@ -164,14 +154,7 @@ class DatasetToolsDialog(QDialog):
     # ---------- 构建辅助 ----------
 
     def _add_path_row(self, layout, label, value, slot, button_attr=None):
-        """label 传 i18n key 时登记为可刷新文案；传 QLabel 时由调用方自行管理。
-
-        必须传 key 而不是 tr() 的结果，否则英文切回中文时 tr() 会原样返回
-        英文串，文案就回不去了。
-
-        button_attr 给定时把「选择」按钮挂到该实例属性上，
-        便于把整行（输入框 + 按钮）一起禁用。
-        """
+        # label 传 i18n key 时登记为可刷新文案；传 QLabel 时由调用方自行管理。
         row = QHBoxLayout()
         if isinstance(label, QLabel):
             row.addWidget(label)
@@ -191,11 +174,7 @@ class DatasetToolsDialog(QDialog):
         return edit
 
     def _refresh_ui_texts(self):
-        """按当前语言刷新对话框标题与所有静态文案。
-
-        对话框每次打开都会重新构造，正常路径下文案已经正确；
-        showEvent 里再刷一次，避免语言在构造之后变化时整体过期。
-        """
+        # 按当前语言刷新对话框标题与所有静态文案。
         self.setWindowTitle(tr("格式转换"))
         for widget, key in self._text_widgets:
             widget.setText(tr(key))
@@ -215,7 +194,7 @@ class DatasetToolsDialog(QDialog):
     # ---------- 状态 ----------
 
     def _refresh_availability(self):
-        """转换实现已内置（无外部依赖），始终放行操作按钮。"""
+        # 转换实现已内置（无外部依赖），始终放行操作按钮。
         self._status_lbl.setText("")
         self._status_lbl.setVisible(False)
         self._validate_btn.setEnabled(True)
@@ -232,10 +211,7 @@ class DatasetToolsDialog(QDialog):
         return TASK_CHOICES[self._task_combo.currentIndex()][1]
 
     def _on_input_format_changed(self):
-        """COCO 标注是单文件，yolo 需要 data.yaml，按格式切换输入行。
-
-        data.yaml 行始终保持可见，非 yolo 时整行禁用，避免布局跳动。
-        """
+        # COCO 标注是单文件，yolo 需要 data.yaml，按格式切换输入行。
         fmt = self._input_format()
         is_coco = fmt == "coco"
         is_yolo = fmt == "yolo"
@@ -288,7 +264,7 @@ class DatasetToolsDialog(QDialog):
         sb.setValue(sb.maximum())
 
     def _log_report(self, report):
-        """report 为 ValidationReport.as_dict() 结果。"""
+        # report 为 ValidationReport.as_dict() 结果。
         if report["ok"]:
             self._log(tr("log_sv_validate_ok").format(
                 images=report["image_count"],
@@ -305,7 +281,7 @@ class DatasetToolsDialog(QDialog):
     # ---------- 输入收集 ----------
 
     def _collect_inputs(self, need_output):
-        """校验界面输入，返回参数字典；不合法时提示并返回 None。"""
+        # 校验界面输入，返回参数字典；不合法时提示并返回 None。
         images_dir = self._images_edit.text().strip()
         if not images_dir:
             warning(self, tr("错误"), tr("sv_need_images_dir"))

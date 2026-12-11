@@ -1,7 +1,4 @@
-"""标注质检结果弹窗：汇总 + 分组表格 + 双击跳图 + 右键忽略 + 筛选。
-
-非模态（show 而非 exec_），打开后可继续操作主窗口。
-"""
+# 标注质检结果弹窗：汇总 + 分组表格 + 双击跳图 + 右键忽略 + 筛选。
 import math
 import os
 
@@ -20,10 +17,7 @@ from ..engine.quality_lint import KIND_LABELS, TINY_KINDS
 
 
 def _progress_qss():
-    """质检进度条样式：与全项目进度条一致（走 ThemeManager 的统一实现）。
-
-    单独成函数是因为 stylesheet 拼在 __init__ 的大 f-string 里没法直接测。
-    """
+    # 质检进度条样式：与全项目进度条一致（走 ThemeManager 的统一实现）。
     return ThemeManager.get_progress_style()
 
 
@@ -87,7 +81,6 @@ class QualityLintDialog(QDialog):
             [tr("框类型"), tr("类别"), tr("背景图:"), tr("尺寸/提示")])
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.Stretch)
-        # 提示列是审核时最常读的内容，给它固定宽度免得被前三列挤没
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -128,12 +121,6 @@ class QualityLintDialog(QDialog):
         self._update_summary(summary)
 
     def _size_hint_text(self, issue):
-        """第 4 列：小目标两档给"宽/高 + 占比 + 建议"，其它 kind 沿用 detail。
-
-        引擎给的 min_side/both_below 说明该拉宽、拉高还是整个放大；
-        both_below 优先 —— 两侧都低于命中档的线时单侧说法是错的。
-        老数据没有这两个键时退回纯占比，不能抛。
-        """
         if not isinstance(issue, dict):
             return ""
         kind = issue.get('kind')
@@ -179,7 +166,6 @@ class QualityLintDialog(QDialog):
         for kind, label in KIND_LABELS.items():
             if counts.get(kind):
                 self.filter_combo.addItem(f"{tr(label)} ({counts[kind]})", kind)
-        # 保留用户当前筛选；该类型已无问题时回到「全部」
         target = 0
         if previous is not None:
             for i in range(self.filter_combo.count()):
@@ -199,14 +185,13 @@ class QualityLintDialog(QDialog):
         return order.index(kind) if kind in order else len(order)
 
     def _image_order(self, issue):
-        """图片排序键：有 image_index 时按索引，否则按路径。"""
         index = issue.get('image_index')
         if isinstance(index, int):
             return (0, index, '')
         return (1, 0, str(issue.get('image_path') or '').casefold())
 
     def _sort_issues(self, issues):
-        """问题排序：先按背景图分组，同图内按类型（KIND_LABELS 顺序）再按类别名。"""
+        # 问题排序：先按背景图分组，同图内按类型（KIND_LABELS 顺序）再按类别名。
         return sorted(
             issues or [],
             key=lambda i: (
@@ -226,11 +211,11 @@ class QualityLintDialog(QDialog):
         self._populate_table()
 
     def visible_issues(self):
-        """当前表格实际显示的问题（已筛选、已排序）。"""
+        # 当前表格实际显示的问题（已筛选、已排序）。
         return list(self._issues or [])
 
     def focus_image(self, image_index):
-        """滚动并选中指定背景图的第一条问题行（跳图后同步表格）。"""
+        # 滚动并选中指定背景图的第一条问题行（跳图后同步表格）。
         for row, issue in enumerate(self._issues or []):
             if issue.get('image_index') == image_index:
                 item = self.table.item(row, 0)
@@ -241,7 +226,7 @@ class QualityLintDialog(QDialog):
         return False
 
     def _issue_label_text(self, issue):
-        """类别列文本：异类重叠显示两个类名，其它显示自身类别。"""
+        # 类别列文本：异类重叠显示两个类名，其它显示自身类别。
         if issue.get('kind') == 'cross_label_overlap':
             label_a = str(issue.get('label_a') or '').strip()
             label_b = str(issue.get('label_b') or '').strip()
@@ -281,11 +266,7 @@ class QualityLintDialog(QDialog):
         return issues
 
     def _remove_issues(self, issues):
-        """忽略后从内存与表格移除（当前筛选下重建）。
-
-        注意：表格 UserRole 取回的 issue 可能是副本，不能按 id 匹配，
-        必须按内容比较。
-        """
+        # 忽略后从内存与表格移除（当前筛选下重建）。
         targets = list(issues or [])
         self._all_issues = [
             i for i in self._all_issues
@@ -299,7 +280,7 @@ class QualityLintDialog(QDialog):
         self._update_summary(remaining)
 
     def refresh_issues_for_images(self, image_indexes, refreshed_issues):
-        """删除框后刷新指定图的问题：先清旧问题再插入最新结果。"""
+        # 删除框后刷新指定图的问题：先清旧问题再插入最新结果。
         changed = set(image_indexes or [])
         if not changed:
             return
@@ -324,7 +305,7 @@ class QualityLintDialog(QDialog):
             self.issue_activated.emit(issue)
 
     def _cross_labels_in(self, issues):
-        """选中问题里出现的类别（保持出现顺序，去重）。"""
+        # 选中问题里出现的类别（保持出现顺序，去重）。
         labels = []
         for issue in issues:
             if issue.get('kind') != 'cross_label_overlap':
@@ -390,7 +371,6 @@ class QualityLintDialog(QDialog):
             return
         if len(selected) > 1:
             # 多选忽略是按 detail 记规则，小目标两类的 detail 会变，
-            # 混在里面对它们无效，故先剔除，避免用户以为已豁免。
             detail_selected = [
                 i for i in selected if i.get('kind') not in TINY_KINDS]
             if len(detail_selected) > 1:

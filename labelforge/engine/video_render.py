@@ -1,18 +1,4 @@
-"""视频画面上的标注叠加绘制（推理成片与抽帧合成共用）。
-
-为什么要单独一个模块：时间轴、清单、编码这些逻辑不该依赖 Qt，而这个
-模块必须用 Qt——`cv2.putText` 画不出中文，只能 `QImage`/`QPainter` 离屏。
-
-两条硬约束：
-- 不在模块级导入 Qt，让不需要绘制的路径（清单校验、纯逻辑测试）
-  能在无 Qt 环境下导入。
-- 颜色必须由调用方预先取好传进来：`editor.get_label_color()` 会写
-  缓存和配置，后台线程不能碰它，主线程先算好 `label_colors` 再交给 worker。
-
-坐标约定：所有 `points`/`x,y,width,height` 都是原图像素坐标，与画布
-和 labelme 一致，不做缩放。框可能来自推理（越界）或人工（退化尺寸），
-都必须能画，不能抛异常。
-"""
+# 视频画面上的标注叠加绘制（推理成片与抽帧合成共用）。
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -32,12 +18,7 @@ COORD_LIMIT = 32000.0
 
 @dataclass
 class RenderSpec:
-    """绘制规格。
-
-    `labels` 为 None 表示画全部类别，否则是勾选的类别名集合。
-    `show_labels` / `show_scores` 决定框上文字是否带类别名与置信度。
-    `label_colors` 由主线程预先算好，键是类别名，值是 `#RRGGBB`。
-    """
+    # 绘制规格。
     labels: object = None
     show_labels: bool = False
     show_scores: bool = False
@@ -48,7 +29,7 @@ class RenderSpec:
 
 
 def filter_boxes(boxes, labels):
-    """按勾选的类别筛选；`labels` 为 None 时全画。"""
+    # 按勾选的类别筛选；`labels` 为 None 时全画。
     if labels is None:
         return list(boxes)
     allowed = {str(name) for name in labels}
@@ -67,16 +48,12 @@ def _parse_hex(value):
 
 
 def color_for_label(label_colors, label):
-    """类别色；未配置或颜色串损坏时使用默认色。"""
+    # 类别色；未配置或颜色串损坏时使用默认色。
     found = _parse_hex((label_colors or {}).get(str(label or "")))
     return found if found is not None else DEFAULT_COLOR
 
 
 def label_text(box, spec):
-    """框上文字；不开「类别名」时返回空串（一个字都不画）。
-
-    `show_track_id` 打开且框带 `track_id` 时，在末尾追加 `#ID`。
-    """
     if not spec.show_labels:
         return ""
     from .shape_io import box_display_label
@@ -99,17 +76,6 @@ FONT_SLIDER_MAX = MAX_FONT_PIXELS
 
 
 def label_font_pixels(height):
-    """视频里的字号：跟设置里的「类别名字号」走，与画布观感对齐。
-
-    设置窗口给的是 5..15 的抽象字号（`DETECTION_BOX_CONFIG['label_font_size']`，
-    默认 9）。画布那边把它当点用（`QFont.setPointSize`），视频这边为了
-    分辨率无关用的是像素（`setPixelSize`），所以不能把这个数直接搬过来——
-    1080p 上「9 px」小得看不见。
-
-    换算口径：1 点 ≈ 1.333 像素（96 DPI / 72）。于是设置 9 → 12 px，正好等于
-    原来的自动值（1080p 高度 /40 = 27；这里按点换算更保守，避免字幕过粗）。
-    再乘上「画面高度 / 1080」让 480p 和 4K 的观感一致，最后夹进引擎的上下限。
-    """
     from ..core.config import DETECTION_BOX_CONFIG
 
     points = max(5, min(15, DETECTION_BOX_CONFIG.get('label_font_size', 9)))
@@ -119,11 +85,7 @@ def label_font_pixels(height):
 
 
 def resolve_font_pixels(spec, height):
-    """这份 spec 实际会用的字号（像素）。
-
-    `spec.font_pixels` 非 0 时用它（留给调用方显式指定）；为 0 时跟设置里的
-    「类别名字号」走，见 `label_font_pixels()`。成片与预览共用这一条路径。
-    """
+    # 这份 spec 实际会用的字号（像素）。
     return int(spec.font_pixels) or label_font_pixels(height)
 
 
@@ -142,29 +104,13 @@ def _rect_points(box):
 
 
 def _buffer(qimage, writable):
-    """QImage 像素缓冲的 numpy 视图。
-
-    PySide6 的 `bits()` / `constBits()` 直接返回带长度的 `memoryview`，
-    `np.frombuffer` 可以直接用；PyQt5 那套「先 `setsize` 再 frombuffer」
-    在这里不存在（`memoryview` 没有 `setsize`）。
-
-    返回的视图不持有 `qimage`（实测 `memoryview.obj is None`）：调用方必须
-    在视图存活期间自己保活那张 QImage，否则内存回收后读到随机像素、且不报错。
-    本文件的使用者都在同一函数内用完，别再让视图外泄。
-    """
+    # QImage 像素缓冲的 numpy 视图。
     pointer = qimage.bits() if writable else qimage.constBits()
     return np.frombuffer(pointer, np.uint8)
 
 
 def _copy_into_qimage(qimage, canvas):
-    """把 HxWx3 连续 RGB 拷贝进 QImage 自己的内存。
-
-    `QImage(canvas.data, ...)` 是零拷贝：QImage 只是包住那块外部缓冲，
-    像素所有权不在 QImage 手上。这里显式拷进去、画完再读回结果，让像素
-    归属 QImage，不依赖调用方是否保活那块数组。
-
-    行步长 `bytesPerLine` 可能有尾部补齐，逐行只拷贝有效像素。
-    """
+    # 把 HxWx3 连续 RGB 拷贝进 QImage 自己的内存。
     height, width = canvas.shape[:2]
     target = _buffer(qimage, writable=True).reshape(
         height, qimage.bytesPerLine())
@@ -172,25 +118,14 @@ def _copy_into_qimage(qimage, canvas):
 
 
 def _read_back(qimage, width, height):
-    """从 QImage 读回连续 HxWx3 RGB 数组。
-
-    必须真的拷贝：`ascontiguousarray` 碰到本就连续的切片会原样返回视图，
-    那样返回的数组指着 QImage 的内存，QImage 一析构（函数返回时）就悬空，
-    调用方读到的就是被复用的垃圾内存——表现为随机花屏、随机丢框。
-    """
+    # 从 QImage 读回连续 HxWx3 RGB 数组。
     raw = _buffer(qimage, writable=False).reshape(
         height, qimage.bytesPerLine())
     return raw[:, :width * 3].copy().reshape(height, width, 3)
 
 
 def _draw_label(painter, anchor_x, anchor_y, text, bg_color, font):
-    """在框上方画标签条；顶到画面外就改画在框内侧。
-
-    必须 `painter.setFont(font)`：条子尺寸是拿 `QFontMetrics(font)` 量的，
-    不设字体的话 `drawText` 会退回 painter 当前字体（应用字体），
-    字比条小一大截——1080p 下条子 27px 高、字只有十几像素。
-    画布那条路（`_draw_label_above_rect`）设了字体，只有这里漏了。
-    """
+    # 在框上方画标签条；顶到画面外就改画在框内侧。
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFontMetrics
 
@@ -210,11 +145,7 @@ def _draw_label(painter, anchor_x, anchor_y, text, bg_color, font):
 
 
 def draw_boxes(image_rgb, boxes, spec=None):
-    """在 RGB 数组上叠加标注，返回新数组（输入不被修改）。
-
-    通道顺序必须是 RGB：调用方从 cv2 拿到的是 BGR，要先 `cvtColor`
-    再传进来，否则颜色会红蓝颠倒。
-    """
+    # 在 RGB 数组上叠加标注，返回新数组（输入不被修改）。
     spec = spec or RenderSpec()
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import (QColor, QFont, QImage, QPainter, QPen,
@@ -247,7 +178,6 @@ def draw_boxes(image_rgb, boxes, spec=None):
         # 关抗锯齿：边线是精确的类别色（不被背景混色），几千帧也更快
         painter.setRenderHint(QPainter.Antialiasing, False)
         painter.setBrush(Qt.NoBrush)
-        # 奇数线宽靠半像素平移对齐到整像素，避免边线糊成两行
         if pen_width % 2 == 1:
             painter.translate(0.5, 0.5)
 

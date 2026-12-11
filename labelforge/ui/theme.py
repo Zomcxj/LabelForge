@@ -1,6 +1,4 @@
-"""
-深浅主题切换
-"""
+# 深浅主题切换。
 import os
 from enum import Enum
 
@@ -16,19 +14,13 @@ UI_FONT_FAMILY = "'JetBrains Mono', 'Microsoft YaHei', 'Segoe UI', sans-serif"
 # 等宽字体只留给坐标、阈值这类需要对齐的数字。
 MONO_FONT_FAMILY = "'JetBrains Mono', 'Consolas', 'Courier New', monospace"
 
-# 字号以「100% 缩放下多少 px」书写，渲染时按屏幕 DPI 换算。
 # QSS 里的 px 不随系统缩放走，12px 在 150% 缩放的笔记本上会显得很小。
 _BASE_FONT_SIZE = 12
 _BASE_FONT_SIZE_SMALL = 11
 
 
 def _scale_px(base: int) -> int:
-    """把 100% 缩放下的字号换算成当前 DPI 下的 px。
-
-    只用逻辑 DPI（logicalDotsPerInch）而不是物理 DPI：Qt 已经开了
-    AA_EnableHighDpiScaling，逻辑 DPI 里已经含了系统缩放比例，再乘物理
-    DPI 会放大两次。拿不到屏幕时（无 GUI、离屏）原样返回。
-    """
+    # 把 100% 缩放下的字号换算成当前 DPI 下的 px。
     scale = float(os.environ.get("LABELFORGE_UI_SCALE") or 0) or None
     if scale is None:
         try:
@@ -61,8 +53,6 @@ LIGHT_THEME = {
     "text_primary": "#1F1F1F",
     "button_text": "#1F1F1F",
     "text_secondary": "#1F1F1F",
-    # 禁用文字仍需具备可读性：需要能辨认该项内容，才能判断是否启用。
-    # 用虚线边框表达「不可用」，不用把字压到看不见。
     "text_disabled": "#8A8A8A",
     "accent": "#2196F3",
     "accent_hover": "#1976D2",
@@ -113,7 +103,6 @@ DARK_THEME = {
     "button_text": "#F5F5F5",
     "text_secondary": "#F5F5F5",
     # 原 #616161 对 widget_bg 只有 2.22:1，禁用态的字读不清，
-    # 用户没法判断那个选项到底是什么。提到 #969696（对 widget_bg 4.66:1）。
     "text_disabled": "#969696",
     "accent": "#42A5F5",
     "accent_hover": "#1E88E5",
@@ -182,12 +171,7 @@ class ThemeManager:
 
     @classmethod
     def get_stylesheet(cls):
-        """整份 QSS，按界面区域拼装；每段见对应的 _qss_* 方法。
-
-        原先是一个 600 多行的 f-string，改一处样式得在整份里翻。
-        这里只做切分：各段的顺序与内容都不变，顺序本身有语义
-        （同名规则后者胜），重排会改变外观。
-        """
+        # 整份 QSS，按界面区域拼装；每段见对应的 _qss_* 方法。
         t = cls._current_theme
         parts = (
             cls._qss_base_widgets(t),
@@ -204,7 +188,7 @@ class ThemeManager:
 
     @classmethod
     def _qss_base_widgets(cls, t):
-        """基础控件：窗口、滚动条、状态栏、标签、列表、输入框、复选框。"""
+        # 基础控件：窗口、滚动条、状态栏、标签、列表、输入框、复选框。
         return f"""\
             QMainWindow {{
                 background-color: {t['window_bg']};
@@ -381,7 +365,7 @@ class ThemeManager:
 
     @classmethod
     def _qss_button_base(cls, t):
-        """QPushButton 的默认外观，含 :hover / :pressed / :disabled。"""
+        # QPushButton 的默认外观，含 :hover / :pressed / :disabled。
         return f"""\
             QPushButton {{
                 background-color: {t['widget_bg']};
@@ -407,7 +391,7 @@ class ThemeManager:
 
     @classmethod
     def _qss_containers(cls, t):
-        """日志框、分组框、侧栏、提示、滚动区、下拉框。"""
+        # 日志框、分组框、侧栏、提示、滚动区、下拉框。
         return f"""\
             QTextEdit#logArea {{
                 border: 1px solid {t['groupbox_border']};
@@ -483,7 +467,7 @@ class ThemeManager:
 
     @classmethod
     def _qss_toolbar_buttons(cls, t):
-        """工具栏上的具名按钮：图标、翻页、背景/贴图、标签、主题、设置、选项。"""
+        # 工具栏上的具名按钮：图标、翻页、背景/贴图、标签、主题、设置、选项。
         return f"""\
             /* objectName specific styles */
             QPushButton#iconBtn {{
@@ -610,7 +594,7 @@ class ThemeManager:
 
     @classmethod
     def _qss_menus(cls, t):
-        """选项菜单本体与菜单项。"""
+        # 选项菜单本体与菜单项。
         return f"""\
             QMenu#optionsMenu {{
                 background-color: {t['widget_bg']};
@@ -638,7 +622,7 @@ class ThemeManager:
 
     @classmethod
     def _qss_list_buttons(cls, t):
-        """列表页与弹窗里的语言、绘制、强调、警告、贴图列表按钮。"""
+        # 列表页与弹窗里的语言、绘制、强调、警告、贴图列表按钮。
         return f"""\
             QPushButton#langBtn {{
                 background-color: transparent;
@@ -737,7 +721,7 @@ class ThemeManager:
 
     @classmethod
     def _qss_action_buttons(cls, t):
-        """视图切换、成功、危险三类操作按钮。"""
+        # 视图切换、成功、危险三类操作按钮。
         return f"""\
             QPushButton#viewToggleBtn {{
                 background-color: {t['widget_bg']};
@@ -789,7 +773,7 @@ class ThemeManager:
 
     @classmethod
     def _qss_toolbar(cls, t):
-        """工具栏分隔线、文件计数、前缀输入框、模式分段控件、选项弹窗。"""
+        # 工具栏分隔线、文件计数、前缀输入框、模式分段控件、选项弹窗。
         return f"""\
             QFrame#toolbarSep {{
                 background-color: transparent;
@@ -856,7 +840,7 @@ class ThemeManager:
 
     @classmethod
     def _qss_overrides(cls, t):
-        """末尾对工具栏右上角三个按钮的统一覆盖。"""
+        # 末尾对工具栏右上角三个按钮的统一覆盖。
         return f"""\
             QPushButton#iconBtn, QPushButton#navBtn, QPushButton#bgBtn,
             QPushButton#pasteBtn, QPushButton#labelBtn, QPushButton#datasetBtn,
@@ -882,25 +866,14 @@ class ThemeManager:
 
     @classmethod
     def get_dialog_style(cls):
-        """小窗共用的底色与正文色。
-
-        这条规则原先在十一个对话框里各写了一遍，换配色得挨个找；而且各处的
-        写法还不一致（有的用 `theme`、有的用 `t`），搜起来更容易漏。
-
-        注意别和 `get_dialog_button_style()` 混：那个管按钮外观，这里只管
-        对话框本身的底色与文字色。
-        """
+        # 小窗共用的底色与正文色。
         t = cls._current_theme
         return (f"QDialog {{ background-color: {t['widget_bg']}; "
                 f"color: {t['text_primary']}; }}")
 
     @classmethod
     def get_label_style(cls):
-        """对话框/面板里标签的正文色。
-
-        主样式表已经给 QLabel 设过这一条，但小窗是独立顶层窗口，样式不一定
-        继承下来，所以各处又写了一遍 —— 六个地方。收在这里，改配色只改一处。
-        """
+        # 对话框/面板里标签的正文色。
         t = cls._current_theme
         return f"QLabel {{ color: {t['text_primary']}; }}"
 
@@ -971,17 +944,12 @@ class ThemeManager:
 
     @classmethod
     def get_dialog_button_style(cls):
-        """小窗按钮复用设置弹窗的普通按钮圆角。"""
+        # 小窗按钮复用设置弹窗的普通按钮圆角。
         return cls.get_button_style()
 
     @classmethod
     def get_progress_style(cls, radius=8, height=16, text_visible=True):
-        """全项目进度条统一圆角样式。
-
-        圆角要同时写在 QProgressBar 与 ::chunk 上：只写外层会让填充块顶着
-        直角边角，看起来像没生效。`radius` 给 0 以外的值时，height 至少
-        是它的两倍，否则圆角被压扁。
-        """
+        # 全项目进度条统一圆角样式。
         t = cls._current_theme
         text = (f"text-align: center; color: {t['text_primary']};"
                 if text_visible else "")

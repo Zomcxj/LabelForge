@@ -1,6 +1,4 @@
-"""
-贴图引擎混入 - 负责贴图的添加、删除、随机/批量放置
-"""
+# 贴图引擎混入 - 负责贴图的添加、删除、随机/批量放置。
 import os
 import random
 from PySide6.QtWidgets import QApplication
@@ -17,15 +15,10 @@ OVERLAP_OFFSET_STEP = 3
 
 
 class PasteEngineMixin:
-    """贴图引擎混入类 - 管理贴图的添加、删除、随机和批量放置"""
+    # 贴图引擎混入类 - 管理贴图的添加、删除、随机和批量放置。
 
     def _offset_overlapping_paste_group(self, pasted_group):
-        """把整组框整体右移下移，直到不再与已有框完全重合。
-
-        组里每项是 `(rect, label[, box])`：`box` 是原始检测框字典（可选，旧调用
-        方只给两元组）。多出来的尾随元素原样带着走，否则粘贴时置信度、形状类型
-        这些字段会在这一步被丢掉。
-        """
+        # 把整组框整体右移下移，直到不再与已有框完全重合。
         existing_boxes = {
             (box['x'], box['y'], box['width'], box['height'])
             for box in getattr(self, 'detection_boxes', [])
@@ -56,7 +49,7 @@ class PasteEngineMixin:
             ]
 
     def add_small_to_canvas(self, item):
-        """添加贴图到画布"""
+        # 添加贴图到画布。
         if self._is_delete_view or self._busy:
             return
         self.save_undo_state()
@@ -91,7 +84,6 @@ class PasteEngineMixin:
 
         rect = QRectF(x, y, width, height)
         paste_label = self._get_paste_label(index)
-        # 记下来源文件：从列表点到画布的素材也要能「裁剪素材」并写回这张图
         source_path = self.small_images[index][0]
 
         self.canvas_items.append(
@@ -102,7 +94,7 @@ class PasteEngineMixin:
         self.canvas.update()
 
     def _get_paste_label(self, index):
-        """获取贴图标签"""
+        # 获取贴图标签。
         paste_label = "paste"
 
         if hasattr(self, 'auto_label_checkbox') and self.auto_label_checkbox.isChecked():
@@ -138,7 +130,7 @@ class PasteEngineMixin:
         return paste_label
 
     def clear_canvas(self):
-        """清空画布"""
+        # 清空画布。
         if self._is_delete_view or self._busy:
             return
         self.save_undo_state()
@@ -152,12 +144,7 @@ class PasteEngineMixin:
         self.canvas.update()
 
     def _sample_center_in_regions(self, regions, new_width, new_height, bg_w, bg_h, rng):
-        """在语义区域并集内采样一个贴图中心点，保证贴图完整落在区域内。
-
-        矩形区域：解析求中心区间 [区域左+半宽, 区域右-半宽]（∩ 背景范围）。
-        多边形区域：在 bbox 内拒绝采样，要求中心与贴图四角都在多边形内。
-        全部失败时返回 None（调用方跳过该次贴图）。
-        """
+        # 在语义区域并集内采样一个贴图中心点，保证贴图完整落在区域内。
         from ..core.config import REGION_CONFIG
         order = list(range(len(regions)))
         rng.shuffle(order)
@@ -187,7 +174,7 @@ class PasteEngineMixin:
 
     def _sample_in_polygon_region(self, region, new_width, new_height, bg_w, bg_h,
                                   rng, max_retries):
-        """多边形区域内拒绝采样：中心与贴图四角都必须在多边形内。"""
+        # 多边形区域内拒绝采样：中心与贴图四角都必须在多边形内。
         from .shape_io import point_in_polygon
         points = region['points']
         half_w = new_width / 2
@@ -216,10 +203,7 @@ class PasteEngineMixin:
         return None
 
     def random_paste_images(self, background=None, detection_boxes=None, seed=None):
-        """随机贴图 - 中心点避让算法
-
-        seed 给定时结果可复现；不传时沿用全局 random（保持既有行为）。
-        """
+        # 随机贴图 - 中心点避让算法。
         if self._is_delete_view or not self.small_images or not self.current_background:
             return
 
@@ -249,7 +233,7 @@ class PasteEngineMixin:
 
         # 用贴图那份区域：贴图落点看 `paste_region_boxes`，推理范围看
         # `region_boxes`。读 `region_boxes` 会让贴图的落点约束变成推理范围，
-        # 两类区域就混在一起了。
+        # 两类区域会被混淆。
         regions = [
             r for r in (getattr(self, 'paste_region_boxes', None) or [])
             if r.get('width', 0) > 0 and r.get('height', 0) > 0
@@ -349,7 +333,7 @@ class PasteEngineMixin:
             refresh()
 
     def batch_paste_images(self):
-        """从当前图片开始依次处理所有图片，应用随机贴图，然后返回当前图片"""
+        # 从当前图片开始依次处理所有图片，应用随机贴图，然后返回当前图片。
         if self._busy:
             return
 
@@ -386,9 +370,8 @@ class PasteEngineMixin:
             pixmap = QPixmap(file_path)
             if not pixmap.isNull():
                 if i in self.detection_boxes_dict:
-                    # 判据是「下标在不在字典里」：空列表（0 框）也是有效缓存。
                     # 用 len>0 判会把刚清空的图当成没加载过而重读磁盘，
-                    # sidecar 里的旧框会把已删的框复活；判据与
+                    # 标注文件里的旧框会让已删除的框重新出现；判据与
                     # image_loader/mixin._load_detection_boxes_for_index 保持一致。
                     temp_detection_boxes = self.detection_boxes_dict[i].copy()
                 else:
@@ -406,8 +389,6 @@ class PasteEngineMixin:
                 processed_count += 1
 
                 progress_dialog.setValue(processed_count)
-                # 末尾的单位在英文里是空（images 已在「张图片」里出现），
-                # 用独立键，免得和「共 N 张」里的 images 抢同一个 "张"
                 progress_dialog.setLabelText(
                     f"{tr('正在处理第')} {i+1} {tr('张图片，共')} "
                     f"{total_count} {tr('张_计数')}")

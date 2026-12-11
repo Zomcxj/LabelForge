@@ -38,7 +38,6 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
         self.setWindowIcon(create_app_icon(os.path.dirname(__file__)))
         # 数据增强改成 4 列后，单格约需 220px（复选框 + 两个 56px 输入框 +
         # 分隔符 + 间距），4 列加边距要 900px 以上。窗口宽度跟着加，并提高
-        # 最小宽度，否则窗口一缩就把第 4 列挤掉。
         self.setMinimumWidth(900)
         self.resize(960, 850)
         main_layout = QVBoxLayout(self)
@@ -56,7 +55,7 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
         self._build_pipeline_section(main_layout)
         self._log_area = QTextEdit()
         self._log_area.setReadOnly(True)
-        # 最小高度降到 72：原来 80 加上四个折叠区之后，整窗高 850 里日志区
+        # 最小高度 72：加上四个折叠区之后，整窗高 850 里日志区
         # 占到 200 多像素的空白，四个操作区反被挤得紧。
         self._log_area.setMinimumHeight(72)
         self._log_area.setPlaceholderText(tr("操作日志将显示在这里..."))
@@ -67,7 +66,6 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
         self._crop_spec = None
         self._run_images = []
         self._run_boxes = {}
-        # 构造时 _path_edit 已填好当前数据集，先记下基线，避免首次 _refresh_texts 误判为切换
         self._last_session_dir = os.path.normcase(
             os.path.normpath(self._get_session_dir() or ""))
         self._path_edit.textChanged.connect(self._on_path_changed)
@@ -103,14 +101,6 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
         layout.addLayout(path_layout)
 
     def _follow_session_dir(self):
-        """数据集变化时无条件跟随，把「数据集目录」切到新路径。
-
-        导出目录 = 该路径父目录下的 exports，不跟随就会把新数据集导出到旧数据集的
-        exports 里。判据是「数据集是否变了」而非「输入框是否为空」——旧实现只在为空时
-        回填，记忆切换数据集后框里仍是旧路径，于是导出路径不跟着走。
-        注意只在数据集变化时写入：_refresh_texts 也会被切语言等无关场合调用，
-        每次都无脑覆盖会把手动输入的路径冲掉。
-        """
         session = os.path.normcase(os.path.normpath(self._get_session_dir() or ""))
         if session and session != getattr(self, '_last_session_dir', None):
             self._path_edit.setText(self._get_session_dir())
@@ -159,7 +149,7 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
 
 
     def _scan_labels_from_json(self):
-        """只扫背景图的 sidecar JSON，不读检测框与贴图。"""
+        # 只扫背景图的 sidecar JSON，不读检测框与贴图。
         labels = set()
         bg_labels = getattr(self._editor, 'background_dataset_labels', None)
         if bg_labels:
@@ -199,7 +189,7 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
         return sorted(labels)
 
     def _fast_labels(self):
-        """只返回背景数据集里的标签；还没准备好时返回 None。"""
+        # 只返回背景数据集里的标签；还没准备好时返回 None。
         completed = getattr(self._editor, '_background_label_scan_completed', False)
         bg_labels = getattr(self._editor, 'background_dataset_labels', None)
         if completed:
@@ -256,7 +246,7 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
             cb.setChecked(True)
             cb.setFixedWidth(_CELL_W)
             # 行高按勾选框自身需要给足：压到 12px 时 18px 的指示块会被裁掉
-            # 圆角，看着像方角、还跟下一行叠在一起。
+            # 圆角，呈现为方角、且与下一行重叠。
             cb.setMinimumHeight(cb.sizeHint().height())
             row, col = divmod(i, _COLS)
             self._exp_label_grid.addWidget(cb, row, col)
@@ -268,11 +258,7 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
         self._fit_label_grid_height(len(labels), _COLS, cb.sizeHint().height())
 
     def _fit_label_grid_height(self, count, columns, row_height):
-        """类别勾选区高度：够放就按内容撑开，放不下才封顶并滚动。
-
-        行高与间距都按实际值算，不取布局的 sizeHint——控件刚加进去时布局还
-        没算完，sizeHint 会给出一个偏小的旧值，滚动区于是被压成一行高。
-        """
+        # 类别勾选区高度：够放就按内容撑开，放不下才封顶并滚动。
         from .mixins.processing_panel_builder import (
             _LABEL_GRID_MAX_HEIGHT, _LABEL_GRID_SPACING,
         )
@@ -385,12 +371,7 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
             clear_btn.setEnabled(True)
 
     def _busy_guarded(self, btn, clear_btn, fn):
-        """置忙后执行同步前奏 fn；前奏抛异常必须恢复按钮。
-
-        置忙提前到读盘之前后，busy 与 worker.start() 之间的
-        同步代码一旦抛异常，不会再有任何回调碰这些按钮——不恢复的话
-        数据处理面板四个按钮永久 disabled。
-        """
+        # 置忙后执行同步前奏 fn；前奏抛异常必须恢复按钮。
         self._button_busy(btn, clear_btn=clear_btn)
         try:
             fn()
@@ -550,7 +531,7 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
         return box.clickedButton() == yes_btn
 
     def _refresh_augment_presets(self):
-        """重读配置里的预设，填进下拉框并保留原选择。"""
+        # 重读配置里的预设，填进下拉框并保留原选择。
         from ..engine.image_tools import PRESET_SLOTS, load_presets, preset_name, preset_summary
 
         if getattr(self, '_aug_preset_combo', None) is None:
@@ -575,7 +556,7 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
                 self._aug_preset_combo.addItem(f"{name} · {summary}", slot)
         target = self._aug_preset_combo.findData(keep)
         if target < 0 or presets.get(str(keep)) is None:
-            # 原选择没了（被覆盖或清空）：落到第一个有内容的槽位
+            # 原选择已不存在（被覆盖或清空）：回退到第一个有内容的槽位
             target = next((i for i, slot in enumerate(PRESET_SLOTS)
                            if slot in presets), 0)
         self._aug_preset_combo.setCurrentIndex(target)
@@ -587,7 +568,7 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
         return str(data) if data else ""
 
     def _update_augment_preset_summary(self):
-        """下拉框下面那行灰字：这个预设具体包含哪些处理项。"""
+        # 下拉框下面那行灰字：这个预设具体包含哪些处理项。
         from ..engine.image_tools import load_presets, preset_name, preset_summary
 
         slot = self._selected_preset_slot()
@@ -604,13 +585,12 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
         self._aug_preset_summary.setText(text)
 
     def _open_image_editor_for_preset(self):
-        """跳到图像编辑面板：参数在那里调，调完存成预设。"""
+        # 跳到图像编辑面板：参数在那里调，调完存成预设。
         opener = getattr(self._editor, "_open_image_tools", None)
         if opener is None:
             self._log(tr("图像编辑面板不可用"))
             return
         opener()
-        # 编辑面板关掉时再拉预设：用户此刻才可能已经点过「存为预设」
         editor_panel = getattr(self._editor, '_image_tools_panel', None)
         if editor_panel is not None:
             try:
@@ -682,18 +662,10 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
 
     @staticmethod
     def _augment_has_work(specs, crop_spec, include_original):
-        """这次增强有没有活可干。
-
-        三者任一成立即可：预设给了变换、勾了滑窗裁剪、或勾了包含原图。
-        """
         return bool(specs or crop_spec or include_original)
 
     def _get_transform_specs(self):
-        """选中预设 → 增强器要的 (算子类, 采样区间) 列表。
-
-        预设里存的是单值，这里落成「上下限相同」的区间——批量增强的随机取值
-        逻辑不用改，只是每一档都只有一个可能值。
-        """
+        # 选中预设 → 增强器要的 (算子类, 采样区间) 列表。
         from ..engine.image_tools import load_presets
 
         all_t = get_all_transforms()
@@ -706,8 +678,6 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
             cls = all_t.get(step.get("name"))
             if cls is None:
                 continue
-            # 数值参数落成「上下限相同」的区间；字符串/枚举这类没法取区间，
-            # 按固定值原样传，别悄悄丢掉（否则通道提取永远按默认通道跑）
             ranges = {name: (value, value)
                       if isinstance(value, (int, float))
                       and not isinstance(value, bool) else value
@@ -731,7 +701,7 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
                 "fill": False, "fill_rgb": FILL_RGB_DEFAULT}
 
     def _on_path_changed(self, _text=""):
-        """切换数据集目录：清空本次裁剪配置与缓存，摘要回到默认口径。"""
+        # 切换数据集目录：清空本次裁剪配置与缓存，摘要回到默认口径。
         self._crop_spec = None
         self._run_images = []
         self._run_boxes = {}
@@ -780,16 +750,13 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
     def _run_augment(self):
         # 置忙必须先于 _ensure_boxes_loaded：后者每 5 张图 processEvents()
         # 一次，读盘期间按钮还没 disabled，连点会重入。
-        # 置忙之后的提前 return 都要 _button_ready，否则校验失败会卡死按钮；
         # 同步前奏抛出异常时由 _busy_guarded 负责恢复状态。
         self._busy_guarded(self._aug_btn, self._aug_clear_btn, self._run_augment_body)
 
     def _run_augment_body(self):
-        # 先按配置重读预设：槽位可能在别的面板里刚被覆盖，显示与执行要对得上
         self._refresh_augment_presets()
         self._ensure_boxes_loaded()
         if self._interrupted:
-            # 读盘期间用户点了停止：不检查的话 _interrupted 会被下面
             # 复位、worker 照常起跑，停止请求被吞（终审 I-1）
             self._pipe_finish(True)
             self._button_ready(self._aug_btn, clear_btn=self._aug_clear_btn)
@@ -801,7 +768,6 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
             return
         specs = self._get_transform_specs()
         crop_spec = self._get_crop_spec()
-        # 「包含原图」不依赖预设：只勾它也能把原图导出成一份
         include_original = self._aug_inc_orig.isChecked()
         if not self._augment_has_work(specs, crop_spec, include_original):
             self._log(tr("没有可增强的内容：选一个预设，或勾选包含原图/滑窗裁剪"))
@@ -973,11 +939,7 @@ class ProcessingPanel(ProcessingPanelBuilderMixin, QWidget):
         self._update_split_total()
 
     def _update_split_total(self):
-        """显示三个比例的合计，不足 1 时标红提示。
-
-        上限已被 _on_split_changed 钳住，所以合计只可能 <= 1；小于 1 意味着
-        有一部分样本不会被写进任何一份（划分器按比例截取），且无法察觉。
-        """
+        # 显示三个比例的合计，不足 1 时标红提示。
         lbl = getattr(self, '_split_total_lbl', None)
         if lbl is None:
             return

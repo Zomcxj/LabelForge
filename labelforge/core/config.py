@@ -1,6 +1,4 @@
-"""
-配置文件 - 定义常量配置
-"""
+# 配置文件 - 定义常量配置。
 
 # 支持的图片扩展名
 SUPPORTED_IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.bmp', '.gif']
@@ -49,7 +47,7 @@ REGION_CONFIG = {
     'min_size': 10,            # 区域最小边长（图像像素）
     'border_color': '#00D4FF',  # 区域边框颜色（青色）
     'dash_pattern': (6, 4),    # 虚线样式
-    'handle_size': 9,          # 参考值；实际绘制走「检测框 + REGION_HANDLE_EXTRA」
+    'handle_size': 9,          
     'fill_alpha': 30,          # 选中时填充透明度
     'polygon_max_points': 64,  # 多边形区域最大顶点数
     'polygon_max_retries': 200,  # 多边形区域内采样贴图中心的最大重试次数
@@ -209,7 +207,7 @@ QUALITY_LINT_CONFIG = {
     'bounds_tolerance': 1.0,    # 越界容忍像素
     'dup_iou': 0.85,            # 同类框重复判定 IoU 阈值
     'cross_iou': 0.85,          # 异类框重叠判定 IoU 阈值
-    'name_edit_distance': 0,    # 近似名编辑距离阈值（0=仅大小写/空白差异，避免业务命名误报）
+    'name_edit_distance': 0,    
     'max_boxes_pairwise': 500,  # 超过此框数跳过两两比对
     # 小目标可检测性：把原图与框等比缩放（长边→640、短边补边）到模型输入后，
     # 框短边占 640 的比例 = min(w, h) / max(W, H)。阈值就是这个空间里的
@@ -225,12 +223,7 @@ FILL_RGB_DEFAULT = (114, 114, 114)
 
 
 def normalized_fill_rgb(spec):
-    """从 spec 取补边色并规范成 (r, g, b) 整数三元组；缺失或损坏一律回落默认灰。
-
-    放在 core 而非 engine：持久化层（config_manager）与引擎层必须共用同一份规则，
-    而 core 是能被独立加载的底层，不能反向依赖 engine。
-    模板从磁盘读回可能损坏，故非数值/长度不符都回落，不抛异常。
-    """
+    # 从 spec 取补边色并规范成 (r, g, b) 整数三元组；缺失或损坏一律回落默认灰。
     raw = (spec or {}).get("fill_rgb")
     if raw is None:
         return FILL_RGB_DEFAULT
@@ -244,7 +237,6 @@ def normalized_fill_rgb(spec):
 
 
 # 出厂默认快照：这些字典在运行时会被就地修改（设置对话框、加载配置），
-# 「恢复默认设置」需要一份未被污染的副本来还原。
 _DEFAULT_SNAPSHOT = {
     name: dict(value)
     for name, value in list(globals().items())
@@ -253,7 +245,7 @@ _DEFAULT_SNAPSHOT = {
 
 
 def reset_defaults():
-    """把所有可变的配置字典还原为模块导入时的默认值。"""
+    # 把所有可变的配置字典还原为模块导入时的默认值。
     for name, snapshot in _DEFAULT_SNAPSHOT.items():
         target = globals().get(name)
         if isinstance(target, dict):

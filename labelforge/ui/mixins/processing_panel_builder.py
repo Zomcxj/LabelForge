@@ -1,4 +1,4 @@
-"""ProcessingPanel 的区块构建方法。"""
+# ProcessingPanel 的区块构建方法。
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel,
@@ -18,7 +18,7 @@ _LABEL_GRID_SPACING = 8
 
 
 def _style_pipe_step(wrap, checkbox):
-    """流水线步骤块的选中样式：勾上就点亮，没勾就压暗。"""
+    # 流水线步骤块的选中样式：勾上就点亮，没勾就压暗。
     on = bool(checkbox.isChecked())
     bg = "#1E88E5" if on else "#3A3A3A"
     fg = "#FFFFFF" if on else "#9E9E9E"
@@ -29,14 +29,10 @@ def _style_pipe_step(wrap, checkbox):
 
 
 class ProcessingPanelBuilderMixin:
-    """构建数据处理面板的四个操作区块。"""
+    # 构建数据处理面板的四个操作区块。
 
     def _build_augment_section(self, parent_layout):
-        """数据增强：只选预设，不在这里配参数。
-
-        几何/色彩/噪声那三组算子都在图像编辑面板里，参数也在那里调；
-        这里只负责挑一个存好的预设去批量跑。
-        """
+        # 数据增强：只选预设，不在这里配参数。
         section = self._collapsible_section("", parent_layout, "#F44336")
         layout = section.content_layout()
 
@@ -124,14 +120,12 @@ class ProcessingPanelBuilderMixin:
     def _build_export_section(self, parent_layout):
         section = self._collapsible_section("", parent_layout, "#FFC107")
         layout = section.content_layout()
-        # 本面板是「YOLO 训练集生产流水线」：导出 → 划分 → 训练。
         # 导出格式固定为 YOLO——划分模块读的是 labels/*.txt，导出成
         # VOC/COCO 后下游没人能接，所以不提供格式选择。
-        # 需要 COCO/VOC 时用工具栏的「格式」按钮，那里支持四格式互转。
         self._exp_label_title = QLabel()
         layout.addWidget(self._exp_label_title)
         # 类别多时按行自然高度铺开，超过上限就滚动。不能给容器设最大高度硬
-        # 压：行被压到 12px 而指示块是 18px，圆角被裁掉、看着成了方角，行与
+        # 压：行被压到 12px 而指示块是 18px，圆角被裁掉、呈现为方角，行与
         # 行之间还会叠在一起。
         self._exp_label_grid = QGridLayout()
         self._exp_label_grid.setSpacing(_LABEL_GRID_SPACING)
@@ -185,8 +179,6 @@ class ProcessingPanelBuilderMixin:
             s.valueChanged.connect(lambda val, k=key: self._on_split_changed(k))
             sl.addWidget(s)
             setattr(self, f"_split_{key}", s)
-        # 三个比例加起来必须是 1，否则划分结果会漏掉或多出样本。
-        # 实时显示合计并在不合法时变红，比等到点「划分」再报错更好。
         self._split_total_lbl = QLabel()
         self._split_total_lbl.setStyleSheet("background: transparent;")
         sl.addWidget(self._split_total_lbl)
@@ -218,7 +210,6 @@ class ProcessingPanelBuilderMixin:
         # 三个步骤做成有色块的步骤条：勾选时块变强调色，未勾选时淡灰。
         # 只用三个复选框 + 两个 → 的话，勾选状态不够醒目，观感也不完整。
         # 文字由 QCheckBox 自己带（_refresh_texts 里 setText），这里不再
-        # 另加 QLabel —— 两处都给文字，界面上会显示成「增强 增强」。
         _steps = (self._pipe_aug, self._pipe_exp, self._pipe_split)
         for _i, _cb in enumerate(_steps):
             if _i:

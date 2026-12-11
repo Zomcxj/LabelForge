@@ -1,28 +1,4 @@
-"""滑窗参数控件：宽 / 高 / 重叠 + 窗口数预估 + 模板按钮。
-
-抽成控件而不是留在某个对话框里，是因为它有两个宿主：
-- `ScopePanel` 把它内嵌在范围弹窗里；
-- `SlidingWindowDialog` 仍单独存在，供需要独立窗口的路径使用。
-
-这里没有预览图：窗口网格直接画在编辑区的主画布上，不另开小窗显示
-全图。控件只负责参数与「现在会切出多少窗」的文字，网格的绘制由
-`mixins/inference.py` 交给画布完成；本控件把 `changed` 发出去，
-宿主据此重画网格。
-
-窗口数一律以 `iter_windows()` 的实际结果为准，不用 `size_for_count()` 反推
-——后者取整后可能多出一窗。非法参数的口径也与引擎一致（`重叠 >= 窗口尺寸`
-不算错，引擎会钳；真失败是尺寸越界/非正/超 `MAX_WINDOWS`）。
-
-模板与数据增强共用同一份 `crop_templates`（双向同步，最多 3 条）。点击
-模板只回填输入框，不生效：必须由宿主的「确定」才写回。控件自身不写模板
-——写模板由调用方在确定之后做。
-
-只有选中「滑窗」时才可编辑：`set_editable(False)` 会把输入框一并禁用，
-既无法点击也无法修改。
-
-没有模板：模板按钮与数据增强的 `crop_templates` 同步逻辑都不在这里，
-滑窗参数只认当前输入框里的值。
-"""
+# 滑窗参数控件：宽 / 高 / 重叠 + 窗口数预估。
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QSpinBox, QVBoxLayout, QWidget,
@@ -42,9 +18,8 @@ DEFAULT_DEDUP_CONTAIN = 0.85
 
 
 class WindowParamsWidget(QWidget):
-    """窗口参数 + 预估 + 原图网格预览 + 模板按钮。"""
+    # 窗口参数 + 窗口数预估。
 
-    # 参数或预览发生变化（宿主据此重画/校验）；也让宿主能挂自己的联动
     changed = Signal()
 
     def __init__(self, reference_size=None, spec=None, parent=None):
@@ -54,7 +29,6 @@ class WindowParamsWidget(QWidget):
         self._linking = True
         self._build_ui()
         self._apply_style()
-        # 配置里的值可能是旧版本写入的字符串/None，逐项回退默认值，避免整体失败
         legacy_overlap = _as_int(spec.get("overlap"), DEFAULT_OVERLAP)
         for spin, key, fallback in ((self._w, "w", DEFAULT_WINDOW),
                                     (self._h, "h", DEFAULT_WINDOW),
@@ -87,7 +61,7 @@ class WindowParamsWidget(QWidget):
         self._ov_x = QSpinBox(); self._ov_x.setRange(0, MAX_WINDOW)
         self._ov_y = QSpinBox(); self._ov_y.setRange(0, MAX_WINDOW)
         for _sb in (self._w, self._h):
-            _sb.setFixedWidth(64)   # 窄一点省地方
+            _sb.setFixedWidth(64)   # 收窄以节省横向空间
         row.addWidget(self._w); row.addWidget(QLabel("×")); row.addWidget(self._h)
         row.addStretch()
         params.addLayout(row)
@@ -101,7 +75,6 @@ class WindowParamsWidget(QWidget):
         ov_row.addStretch()
         params.addLayout(ov_row)
 
-        # 行列不再让用户配置：由宽高和重叠推出来，底部预估里已写明「行 × 列 = 窗口数」
 
         # 去重比例：小框几乎整个落进另一个同类框时删掉小的。0 表示关闭。
         dedup_row = QHBoxLayout()
@@ -153,10 +126,7 @@ class WindowParamsWidget(QWidget):
     # ---------- 对外接口 ----------
 
     def spec(self):
-        """引擎口径的窗口字典（`iter_windows()` 直接吃）。
-
-        不再输出 rows/cols：行列是宽高与重叠的结果，让引擎按图自适应。
-        """
+        # 引擎口径的窗口字典（`iter_windows()` 直接吃）。
         return {"w": self._w.value(), "h": self._h.value(),
                 "overlap": self._ov_x.value(),
                 "overlap_x": self._ov_x.value(),
@@ -165,11 +135,11 @@ class WindowParamsWidget(QWidget):
 
     @property
     def _ov(self):
-        """Legacy alias; new callers should use `_ov_x` and `_ov_y`."""
+        # Legacy alias; new callers should use `_ov_x` and `_ov_y`.。
         return self._ov_x
 
     def set_spec(self, spec):
-        """外部写入参数（如点模板）会保留未给出的字段。"""
+        # 外部写入参数（如点模板）会保留未给出的字段。
         spec = dict(spec or {})
         legacy_overlap = spec.get("overlap")
         if legacy_overlap is not None:
@@ -191,16 +161,11 @@ class WindowParamsWidget(QWidget):
         self._refresh_estimate()
 
     def set_reference(self, size):
-        """参考图尺寸：窗口数预估要用它。"""
+        # 参考图尺寸：窗口数预估要用它。
         self._reference = size
         self._refresh_estimate()
 
     def set_editable(self, editable):
-        """是否可编辑：只有选中「滑窗」时才允许改参数与点模板。
-
-        禁用而不是仅隐藏——隐藏后无法判断当前参数的规模。禁用后输入框仍
-        显示当前值，可以核对「这次会跑多大窗口」。
-        """
         self._editable = bool(editable)
         for widget in self._editable_widgets():
             widget.setEnabled(self._editable)
@@ -210,7 +175,6 @@ class WindowParamsWidget(QWidget):
         return self._editable
 
     def spins_enabled(self):
-        """各个输入框是否实际可用（测试与调用方用来核对禁用生效）。"""
         return all(spin.isEnabled()
                    for spin in self._editable_widgets())
 
@@ -218,7 +182,7 @@ class WindowParamsWidget(QWidget):
         return [self._w, self._h, self._ov_x, self._ov_y, self.dedup_spin]
 
     def window_count(self):
-        """按参考图算出的实际窗口数；没有参考图或参数非法时返回 None。"""
+        # 按参考图算出的实际窗口数；没有参考图或参数非法时返回 None。
         if not self._reference:
             return None
         try:
@@ -228,13 +192,12 @@ class WindowParamsWidget(QWidget):
             return None
 
     def window_grid(self):
-        """(行数, 列数)；与 `iter_windows()` 用同一份窗口数学。"""
+        # (行数, 列数)；与 `iter_windows()` 用同一份窗口数学。
         windows = iter_windows(self._reference[0], self._reference[1], self.spec())
         return (len({y for x, y, w, h in windows}),
                 len({x for x, y, w, h in windows}))
 
     def is_valid(self):
-        """参数是否可用（无参考图时视为可用：还不知道要跑多少窗）。"""
         return not self._reference or self.window_count() is not None
 
     def estimate_text(self):
@@ -252,11 +215,6 @@ class WindowParamsWidget(QWidget):
     # ---------- 内部 ----------
 
     def _refresh_estimate(self, _value=None):
-        """预估窗口数：参数非法就明说，并让宿主禁用确定，非法值不能进任务。
-
-        `changed` 一定要发：主画布上的网格由宿主监听这个信号来重画，漏发
-        就会出现「文字说 45 窗、画面画着别的网格」。
-        """
         if not self._reference:
             self._estimate.setText(tr("未加载图片，无法预估窗口数"))
             self.changed.emit()
@@ -274,7 +232,7 @@ class WindowParamsWidget(QWidget):
         self.changed.emit()
 
 def _as_int(value, fallback):
-    """配置里的整数；坏值（None/字符串/超范围）回退到默认。"""
+    # 配置里的整数；坏值（None/字符串/超范围）回退到默认。
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -282,7 +240,7 @@ def _as_int(value, fallback):
 
 
 def _as_dedup_percent(value):
-    """去重比例（0~1 小数）→ 界面百分比；坏值退回默认。0 表示关闭。"""
+    # 去重比例（0~1 小数）→ 界面百分比；坏值退回默认。0 表示关闭。
     if value is None:
         return int(round(DEFAULT_DEDUP_CONTAIN * 100))
     try:

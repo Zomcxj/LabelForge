@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, QMimeData, QUrl
 
 
 class DragOutListWidget(QListWidget):
-    """支持拖出文件的列表控件"""
+    # 支持拖出文件的列表控件。
     _drag_start_pos = None
 
     def mousePressEvent(self, event):
