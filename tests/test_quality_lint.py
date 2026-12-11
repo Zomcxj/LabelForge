@@ -727,8 +727,16 @@ def test_summarize_issues_counts_by_kind():
     assert summarize_issues(issues) == {"tiny_box": 2, "duplicate": 1}
 
 
-def test_config_manager_roundtrips_lint_ignored_rules():
+def test_config_manager_roundtrips_lint_ignored_rules(tmp_path, monkeypatch):
+    """配置读写往返；配置路径必须隔离到 tmp_path。
+
+    不隔离会写真实配置文件：`-n 2` 并行时另一个 worker 同时把同一份文件
+    改成 `{}`，读回来就是空的（实测单跑 3/3 绿、全量偶发红）。
+    """
     from labelforge.core import config_manager
+
+    monkeypatch.setattr(config_manager, "CONFIG_PATH",
+                        str(tmp_path / "config.json"))
     rules = {"similar_name": ["car / Car"], "tiny_box": ["*"]}
     config_manager.save_all(lint_ignored_rules=rules)
     loaded = config_manager.load_all()
