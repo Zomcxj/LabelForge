@@ -35,7 +35,7 @@ def test_documentation_describes_stats_color_replacement_and_separate_wheel_step
 
     for source in (readme, guide):
         assert "颜色替换" in source
-        assert "HTML色值" in source
+        assert "HTML 色值" in source
         assert "检测框缩放步长" in source
         assert "贴图缩放步长" in source
         assert "检测框滚轮缩放" in source
@@ -97,6 +97,27 @@ def test_documentation_covers_health_source_switch():
     assert "切换标签页" in guide
     assert "数据源" in guide
     assert "配方" not in guide
+
+
+def test_inference_documentation_distinguishes_single_and_batch_undo():
+    guide = (ROOT / "docs" / "user_guide.md").read_text(encoding="utf-8")
+
+    assert "Ctrl+Z 可整批撤销" not in guide
+    assert "批量推理按图片逐张写入标注文件，不保留整批撤销快照" in guide
+    assert "推理当前图片时保存一次撤销快照" in guide
+
+
+def test_user_facing_logs_use_neutral_example_path():
+    guide = (ROOT / "docs" / "user_guide.md").read_text(encoding="utf-8")
+
+    assert "`~/labelforge.log`" not in guide
+    assert "`%USERPROFILE%\\labelforge.log`" in guide
+
+
+def test_inference_scope_documentation_matches_rectangle_only_ui():
+    guide = (ROOT / "docs" / "user_guide.md").read_text(encoding="utf-8")
+
+    assert "多边形区域用于贴图放置，不作为推理范围输入" in guide
 
 
 def test_documentation_covers_stats_v2():
