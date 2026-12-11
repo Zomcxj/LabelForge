@@ -294,7 +294,7 @@ print("RESULT", repr((names, states, overlay_on, settings.get("render"),
     assert render["labels"] == ["person", "car"], render
     assert render["show_labels"] is True, "默认应与画布一致：显示类别名"
     assert render["show_scores"] is True, "默认应与画布一致：显示置信度"
-    assert has_manifest is True, "有清单时要按清单合成"
+    assert has_manifest is False, "合成只按文件名顺序，不再走清单"
 
 
 def test_real_qt_overlay_off_omits_render_and_disables_sub_options():
@@ -527,7 +527,7 @@ d.set_compose_dir(make_dir({"a.png": ["person"], "b.png": ["person", "car"]}))
 settings = compose_settings(d)
 render = Stub()._compose_render_spec(settings["render"])
 out = os.path.join(TMP, "chain.mp4")
-res = vio.compose_video(manifest_path=settings["manifest_path"],
+res = vio.compose_video(images_dir=settings["images_dir"],
                         output_path=out, render=render,
                         output_fps=settings.get("output_fps"))
 cap = cv2.VideoCapture(out)

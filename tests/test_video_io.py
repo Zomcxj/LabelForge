@@ -512,7 +512,9 @@ def test_extract_frames_result_can_be_loaded_as_dataset(tmp_path):
 def test_read_manifest_roundtrips_written_manifest(tmp_path):
     """写出的清单能被读回，字段与帧条目逐项一致。"""
     from labelforge.engine import video_io
-    from labelforge.engine.video_io import extract_frames, read_manifest
+    from labelforge.engine.video_io import (
+        MANIFEST_NAME, extract_frames, read_manifest,
+    )
 
     video = _make_video(tmp_path / "clip.mp4", range(60), fps=10.0)
     result = extract_frames(str(video), target_fps=2.0, start=1.0, end=3.0)
@@ -833,3 +835,173 @@ def test_sample_timeline_rejects_non_positive_fps(src_fps, dst_fps):
     """帧率必须为正。"""
     with pytest.raises(VideoError):
         sample_timeline(src_fps, 300, dst_fps)
+
+
+# ---------- 容器元数据不可信时的帧数复核 ----------
+
+class _FakeCapture:
+    """按指定元数据与「真实帧数」假装一个视频源。
+
+    `seek_slack` 模拟长 GOP 文件跳转落点偏早（正常现象，不该被判成坏文件）。
+    """
+
+    def __init__(self, fps, frame_count, real_count, seek_slack=0,
+                 width=64, height=48):
+        self._fps = fps
+        self._frame_count = frame_count
+        self._real = real_count
+        self._slack = seek_slack
+        self._pos = 0
+        self._width = width
+        self._height = height
+
+    def isOpened(self):
+        return True
+
+    def get(self, prop):
+        if prop == cv2.CAP_PROP_FPS:
+            return self._fps
+        if prop == cv2.CAP_PROP_FRAME_COUNT:
+            return self._frame_count
+        if prop == cv2.CAP_PROP_FRAME_WIDTH:
+            return self._width
+        if prop == cv2.CAP_PROP_FRAME_HEIGHT:
+            return self._height
+        if prop == cv2.CAP_PROP_POS_FRAMES:
+            return self._pos
+        return 0.0
+
+    def set(self, prop, value):
+        if prop != cv2.CAP_PROP_POS_FRAMES:
+            return False
+        self._pos = max(0, min(int(value), self._real - self._slack))
+        return True
+
+    def read(self):
+        if self._pos >= self._real:
+            return False, None
+        self._pos += 1
+        return True, np.zeros((self._height, self._width, 3), np.uint8)
+
+    def release(self):
+        pass
+
+
+def _patch_capture(monkeypatch, capture):
+    import types
+    from labelforge.engine import video_io
+
+    fake = types.SimpleNamespace(
+        CAP_PROP_FPS=cv2.CAP_PROP_FPS,
+        CAP_PROP_FRAME_COUNT=cv2.CAP_PROP_FRAME_COUNT,
+        CAP_PROP_FRAME_WIDTH=cv2.CAP_PROP_FRAME_WIDTH,
+        CAP_PROP_FRAME_HEIGHT=cv2.CAP_PROP_FRAME_HEIGHT,
+        CAP_PROP_POS_FRAMES=cv2.CAP_PROP_POS_FRAMES,
+        VideoCapture=lambda _path: capture,
+    )
+    monkeypatch.setattr(video_io, "_load_cv2", lambda: fake)
+
+
+def test_probe_ignores_frame_count_inflated_by_a_broken_container(tmp_path, monkeypatch):
+    """某些摄像头封装的容器把帧数报成天文数字，时长会算成几万秒。
+
+    真实帧数以跳转落点为准（实测该文件 350 帧 / 14 秒，元数据报 2386443 帧）。
+    """
+    fake_file = tmp_path / "broken.mp4"
+    fake_file.write_bytes(b"\x00" * 16)
+    _patch_capture(monkeypatch, _FakeCapture(
+        fps=25.0, frame_count=2386443, real_count=350))
+
+    info = probe(str(fake_file))
+
+    assert info.frame_count == 350
+    assert info.duration == pytest.approx(14.0)
+
+
+def test_probe_keeps_frame_count_when_seek_lands_a_few_frames_early(tmp_path, monkeypatch):
+    """正常文件跳最后一帧也会早落几帧（长 GOP），不能当成坏文件改帧数。"""
+    fake_file = tmp_path / "ok.dav"
+    fake_file.write_bytes(b"\x00" * 16)
+    _patch_capture(monkeypatch, _FakeCapture(
+        fps=12.0, frame_count=696, real_count=696, seek_slack=7))
+
+    info = probe(str(fake_file))
+
+    assert info.frame_count == 696
+    assert info.duration == pytest.approx(58.0)
+
+
+def test_video_filter_accepts_dav_and_other_containers():
+    """选择框要能直接挑到监控/封装格式，而不是逼用户切「所有文件」。"""
+    from labelforge.ui.video_dialog import VIDEO_FILTER
+
+    for suffix in (".dav", ".ts", ".m2ts", ".mpg", ".mpeg", ".3gp", ".vob"):
+        assert suffix in VIDEO_FILTER, suffix
+
+
+# ---------- 导出尺寸 ----------
+
+def test_scaled_size_keeps_aspect_ratio_and_even_width():
+    """定高、宽等比、取偶数（mp4v 对奇数宽会截边）。"""
+    from labelforge.engine.video_io import scaled_size
+
+    assert scaled_size(704, 576, 720) == (880, 720)
+    assert scaled_size(4096, 2160, 1080) == (2048, 1080)
+    assert scaled_size(65, 49, 24) == (32, 24)      # 31.8 → 32，偶数
+    assert scaled_size(63, 49, 24) == (32, 24)      # 30.86 → 31 → 补成 32
+
+
+def test_scaled_size_without_target_returns_source_size():
+    from labelforge.engine.video_io import scaled_size
+
+    assert scaled_size(704, 576) == (704, 576)
+    assert scaled_size(704, 576, None) == (704, 576)
+    assert scaled_size(704, 576, 0) == (704, 576)
+
+
+def test_extract_frames_scales_images_and_records_the_output_size(tmp_path):
+    """抽帧按目标高度缩放，清单里的尺寸要跟着改成输出尺寸。
+
+    清单尺寸必须与图片一致：合成时会校验两者相符，写错会直接把合成堵死。
+    """
+    from labelforge.engine.video_io import (
+        MANIFEST_NAME, extract_frames, read_manifest,
+    )
+
+    video = _make_video(tmp_path / "clip.mp4", range(20), fps=10.0)
+    out = tmp_path / "frames"
+
+    result = extract_frames(str(video), target_fps=2.0,
+                            output_dir=str(out), target_height=24)
+
+    assert result.manifest.width == 32
+    assert result.manifest.height == 24
+    manifest = read_manifest(str(out / MANIFEST_NAME))
+    assert (manifest.width, manifest.height) == (32, 24)
+    image = cv2.imread(str(out / manifest.frames[0].file))
+    assert image.shape[:2] == (24, 32)
+
+
+def test_render_video_scales_the_output_to_target_height(tmp_path):
+    """推理成片按目标高度缩放输出；不传时保持源尺寸。"""
+    from labelforge.engine.video_io import probe, render_video
+
+    class _NoDetector:
+        conf_threshold = 0.25
+
+        def detect(self, rgb, resize_fn, conf_threshold=None):
+            return []
+
+    video = _make_video(tmp_path / "src.mp4", range(10), fps=10.0)
+    scaled_out = tmp_path / "scaled.mp4"
+    render_video(str(video), _NoDetector(), output_path=str(scaled_out),
+                 resize_fn=lambda image, size: image, target_height=24)
+
+    info = probe(str(scaled_out))
+    assert (info.width, info.height) == (32, 24)
+
+    plain_out = tmp_path / "plain.mp4"
+    render_video(str(video), _NoDetector(), output_path=str(plain_out),
+                 resize_fn=lambda image, size: image)
+    plain = probe(str(plain_out))
+    assert (plain.width, plain.height) == (FRAME_W, FRAME_H)

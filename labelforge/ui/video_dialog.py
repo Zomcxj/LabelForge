@@ -26,8 +26,21 @@ from .dialog_helpers import center_on_parent, sync_titlebar
 from .i18n import t as tr
 from .theme import ThemeManager
 
-VIDEO_FILTER = ("视频文件 (*.mp4 *.avi *.mov *.mkv *.flv *.wmv *.webm *.m4v);;"
+# 后缀只是给选择框用的提示，能不能解码由 cv2 决定：监控常见的 .dav/.ts
+# 也要能直接挑到，否则用户得先切「所有文件」。
+VIDEO_FILTER = ("视频文件 (*.mp4 *.avi *.mov *.mkv *.flv *.wmv *.webm *.m4v "
+                "*.dav *.ts *.m2ts *.mts *.mpg *.mpeg *.3gp *.vob *.rmvb *.asf);;"
                 "所有文件 (*)")
+
+# 导出尺寸：(显示名, 目标高度)；None = 原尺寸
+SIZE_CHOICES = (
+    ("原尺寸", None),
+    ("480p", 480),
+    ("720p", 720),
+    ("1080p", 1080),
+    ("1440p", 1440),
+    ("2160p", 2160),
+)
 
 ACTION_EXTRACT = "extract"
 ACTION_COMPOSE = "compose"
@@ -204,6 +217,45 @@ class VideoDialog(QDialog):
             return
         self.reject()
 
+    def _build_size_cell(self, grid, row, combo_name, hint_name):
+        """输出尺寸下拉 + 实时落点提示，返回 (combo, hint_label)。"""
+        from ..engine.video_io import scaled_size
+
+        label = QLabel(tr("输出尺寸"))
+        grid.addWidget(label, row, 0)
+
+        holder = QHBoxLayout()
+        holder.setSpacing(6)
+        combo = QComboBox()
+        for text, height in SIZE_CHOICES:
+            combo.addItem(tr(text), height)
+        combo.setCurrentIndex(0)
+        holder.addWidget(combo)
+
+        hint = QLabel("")
+        hint.setObjectName("videoInfo")
+        holder.addWidget(hint)
+        holder.addStretch()
+        grid.addLayout(holder, row, 1)
+
+        def _refresh(*_args):
+            info = getattr(self, "_info", None)
+            height = combo.currentData()
+            if info is None:
+                hint.setText("")
+                return
+            width, out_height = scaled_size(info.width, info.height, height)
+            if height is None:
+                hint.setText(f"{tr('原尺寸')} {width}×{out_height}")
+            else:
+                hint.setText(f"→ {width}×{out_height}")
+
+        combo.currentIndexChanged.connect(_refresh)
+        setattr(self, combo_name, combo)
+        setattr(self, hint_name, hint)
+        setattr(self, combo_name + "_refresh", _refresh)
+        return combo, hint
+
     def _build_extract_tab(self):
         self.extract_tab = QWidget()
         layout = QVBoxLayout(self.extract_tab)
@@ -281,6 +333,7 @@ class VideoDialog(QDialog):
         self.out_edit = QLineEdit()
         self.out_edit.setReadOnly(True)
         grid.addWidget(self.out_edit, 3, 1, 1, 3)
+        self._build_size_cell(grid, 4, "extract_size_combo", "extract_size_hint")
 
         layout.addLayout(grid)
 
@@ -458,6 +511,7 @@ class VideoDialog(QDialog):
         self.render_out_edit = QLineEdit()
         self.render_out_edit.setReadOnly(True)
         grid.addWidget(self.render_out_edit, 0, 1)
+        self._build_size_cell(grid, 1, "render_size_combo", "render_size_hint")
         layout.addLayout(grid)
 
         layout.addWidget(self._build_overlay_group("render"))
@@ -711,6 +765,7 @@ class VideoDialog(QDialog):
                 "smooth": self.smooth_combo.currentData(),
             }
             settings["export_dataset"] = self.export_dataset_check.isChecked()
+            settings["target_height"] = self.render_size_combo.currentData()
             settings["class_names"] = list(
                 getattr(self, "_render_class_names", []) or [])
             return settings
@@ -723,10 +778,9 @@ class VideoDialog(QDialog):
                 "start_index": start_index,
                 "end_index": end_index,
             }
-            if self._compose_manifest is None:
-                settings["output_fps"] = self.compose_fps_spin.value()
-            else:
-                settings["manifest_path"] = self._compose_manifest
+            # 合成只按文件名顺序走，不读 video_manifest.json：清单里的时长
+            # 会让「多一张少一张」都得重抽一遍，而图片顺序本身就够用。
+            settings["output_fps"] = self.compose_fps_spin.value()
             render = self.compose_overlay_settings()
             if render is not None:
                 settings["render"] = render
@@ -743,6 +797,7 @@ class VideoDialog(QDialog):
             "end": None if full else end,
             "image_format": self.format_combo.currentText(),
             "quality": int(self.quality_spin.value()),
+            "target_height": self.extract_size_combo.currentData(),
         }
 
     def validate(self):
@@ -815,6 +870,10 @@ class VideoDialog(QDialog):
         self.end_spin.setMaximum(info.duration)
         self.end_spin.setValue(info.duration)
         self.out_edit.setText(video_io.output_dir_for(path))
+        for name in ("extract_size_combo_refresh", "render_size_combo_refresh"):
+            refresh = getattr(self, name, None)
+            if refresh is not None:
+                refresh()
         self._sync_extract_enabled()
         self._sync_render_enabled()
 
@@ -852,59 +911,34 @@ class VideoDialog(QDialog):
         self.set_compose_dir(path)
 
     def set_compose_dir(self, path):
-        """选好目录后自动判断有没有清单，并推导输出路径。"""
+        """选好目录后按文件名顺序列图，并推导输出路径。
+
+        不再读 `video_manifest.json`：图片顺序本身就是合成顺序，清单里的时长
+        只会让「多一张少一张」都重抽一遍。
+        """
         from ..engine import video_io
 
         self._compose_dir = path
         self.compose_dir_edit.setText(path)
         self.compose_dir_edit.setToolTip(path)
         self.compose_hint_label.setText("")
-
-        manifest_path = os.path.join(path, video_io.MANIFEST_NAME)
         self._compose_manifest = None
         self._compose_plan = None
 
-        if os.path.isfile(manifest_path):
-            try:
-                manifest = video_io.read_manifest(manifest_path)
-            except video_io.VideoError as exc:
-                self.compose_hint_label.setText(str(exc))
-                self.compose_info_label.setText("")
-                self.compose_out_edit.setText("")
-                self._fill_compose_labels([])
-                self._sync_compose_enabled()
-                return
-            self._compose_manifest = manifest_path
-            count = len(manifest.frames)
-            duration = manifest.end_time - manifest.start_time
-            fps = count / duration if duration > 0 else 0.0
-            self.compose_info_label.setText(
-                f"{tr('有清单，按清单合成')}：{count} {tr('张图片')}  "
-                f"{duration:.3f} {tr('秒')}  {fps:.3f} FPS")
-            # 显示实际会用的帧率：禁用状态下残留的默认值会被当成「写死 5 帧」。
-            # 超出 spin 量程就只靠上面的说明文字，别让 setValue 悄悄夹到边界值。
-            if self.compose_fps_spin.minimum() <= fps <= self.compose_fps_spin.maximum():
-                self.compose_fps_spin.setValue(fps)
-            self.compose_fps_spin.setToolTip(
-                tr("有清单时按清单时长，实际帧率如上"))
-            self._compose_images = [
-                os.path.join(os.path.dirname(os.path.abspath(manifest_path)), f.file)
-                for f in manifest.frames]
-        else:
-            try:
-                images = video_io.list_sequence_images(path)
-            except video_io.VideoError as exc:
-                self.compose_hint_label.setText(str(exc))
-                self.compose_info_label.setText("")
-                self.compose_out_edit.setText("")
-                self._fill_compose_labels([])
-                self._sync_compose_enabled()
-                return
-            self.compose_info_label.setText(
-                f"{tr('没有清单，按下面的帧率合成')}：{len(images)} {tr('张图片')}")
-            self.compose_fps_spin.setToolTip(tr("无清单时按每秒几帧合成"))
-            self._compose_images = list(images)
+        try:
+            images = video_io.list_sequence_images(path)
+        except video_io.VideoError as exc:
+            self.compose_hint_label.setText(str(exc))
+            self.compose_info_label.setText("")
+            self.compose_out_edit.setText("")
+            self._fill_compose_labels([])
+            self._sync_compose_enabled()
+            return
 
+        self._compose_images = images
+        self.compose_info_label.setText(
+            f"{tr('按文件名顺序合成')}：{len(images)} {tr('张图片')}")
+        self.compose_fps_spin.setToolTip(tr("按每秒几帧合成，与清单无关"))
         # 来源定了才知道总共几张：范围重置为「0 到最后一张」
         self._set_compose_frame_count(len(self._compose_images or []))
         self._load_compose_labels()

@@ -574,15 +574,13 @@ def test_dialog_reports_which_tab_was_accepted():
     assert "self.action = ACTION_COMPOSE" in src
 
 
-def test_dialog_compose_detects_manifest_automatically():
-    """合成页选目录后自动判断有没有清单：有就按清单，没有才让填每秒几帧。"""
+def test_dialog_compose_ignores_the_manifest():
+    """合成只按文件名顺序：不再读清单，清单路径也不进任务参数。"""
     from labelforge.ui.video_dialog import VideoDialog
 
     src = inspect.getsource(VideoDialog)
-    assert "MANIFEST_NAME" in src or "video_manifest.json" in src
-    assert "read_manifest" in src
-    # 有清单时不该再要求用户填帧率
-    assert "compose_fps_spin.setEnabled" in src
+    assert "read_manifest" not in src
+    assert "list_sequence_images" in src
 
 
 def test_dialog_compose_derives_output_path():
@@ -717,8 +715,9 @@ print("RESULT", repr((sorted(s1.keys()), sorted(s2.keys()), "target_fps" in s3))
     line = [l for l in out.splitlines() if l.startswith("RESULT")]
     assert line, f"settings() 抛异常：{out[-1500:]}"
     keys1, keys2, has_fps = eval(line[0][len("RESULT"):].strip())
-    assert "output_path" in keys1 and "manifest_path" in keys1, keys1
-    assert "output_fps" not in keys1, "有清单时不该带帧率"
+    assert "output_path" in keys1 and "images_dir" in keys1, keys1
+    assert "manifest_path" not in keys1, "合成不再走清单"
+    assert "output_fps" in keys1, "合成一律按帧率走"
     assert "output_fps" in keys2 and "manifest_path" not in keys2, keys2
     assert has_fps is True
 
@@ -734,16 +733,13 @@ def test_compose_checks_busy_flag_before_start():
     assert guard.startswith("return")
 
 
-def test_compose_fps_disabled_and_shows_manifest_rate(tmp_path):
-    """有清单时「每秒几帧」禁用，且显示清单算出的实际帧率。
-
-    禁用却留着默认的 5.0 会让用户以为输出被写死成 5 帧。
-    """
+def test_compose_fps_stays_enabled_and_ignores_the_manifest(tmp_path):
+    """合成页不再因清单而禁用帧率：顺序按文件名，帧率由用户填。"""
     import subprocess
     import sys
 
     script = '''
-import os, re, sys, tempfile
+import os, sys, tempfile
 sys.path.insert(0, r"%s")
 from PySide6.QtWidgets import QApplication
 app = QApplication([])
@@ -759,23 +755,12 @@ for i in range(20):
 vw.release()
 res = vio.extract_frames(video, 2.0)
 
-with_manifest = VideoDialog()
-with_manifest.set_compose_dir(res.output_dir)
-
-seq = os.path.join(tmp, "seq")
-os.makedirs(seq)
-for i in range(3):
-    ok, buf = cv2.imencode(".png", np.full((48, 64, 3), 40, np.uint8))
-    open(os.path.join(seq, f"a{i}.png"), "wb").write(buf.tobytes())
-without = VideoDialog()
-without.set_compose_dir(seq)
-
-label = with_manifest.compose_info_label.text()
-shown = float(re.search(r"([0-9.]+) FPS", label).group(1))
-print("RESULT", repr((with_manifest.compose_fps_spin.isEnabled(),
-                      without.compose_fps_spin.isEnabled(),
-                      with_manifest.compose_fps_spin.value(), shown,
-                      without.compose_fps_spin.value())))
+dialog = VideoDialog()
+dialog.set_compose_dir(res.output_dir)
+settings = dialog.settings()
+print("RESULT", repr((dialog.compose_fps_spin.isEnabled(),
+                      "manifest_path" in settings,
+                      dialog.compose_info_label.text())))
 ''' % str(ROOT)
 
     proc = subprocess.run([sys.executable, "-c", script], capture_output=True,
@@ -783,14 +768,10 @@ print("RESULT", repr((with_manifest.compose_fps_spin.isEnabled(),
     out = (proc.stdout or "") + (proc.stderr or "")
     line = [l for l in out.splitlines() if l.startswith("RESULT")]
     assert line, f"子进程没有输出：{out[-1500:]}"
-    (with_manifest_enabled, without_enabled, shown_value, label_fps,
-     plain_default) = eval(line[0][len("RESULT"):].strip())
-    assert with_manifest_enabled is False, "有清单时帧率必须禁用"
-    assert without_enabled is True, "无清单时帧率必须可填"
-    assert abs(shown_value - label_fps) < 0.001, \
-        f"禁用状态下应显示清单实际帧率 {label_fps}，实际显示 {shown_value}"
-    assert shown_value != 5.0, "不能留着默认 5.0 让人以为写死了"
-    assert plain_default == 5.0, "无清单时仍应给一个可编辑的默认值"
+    enabled, has_manifest, label = eval(line[0][len("RESULT"):].strip())
+    assert enabled is True, "帧率必须可填"
+    assert has_manifest is False, "清单路径不该再进任务参数"
+    assert "按文件名顺序合成" in label, label
 
 
 def test_extract_fps_cap_follows_the_cached_video(tmp_path):
@@ -1214,3 +1195,59 @@ def test_video_progress_bar_matches_project_height():
     src = (ROOT / "labelforge" / "ui" / "video_dialog.py").read_text(encoding="utf-8")
     assert "setFixedHeight(12)" not in src, "12px 直角是旧的、与别处不一致的高度"
     assert "get_progress_style" in src, "要用 ThemeManager 的统一进度条样式"
+
+
+def test_export_size_dropdown_defaults_to_original_and_reports_the_result(tmp_path):
+    """输出尺寸下拉：默认原尺寸，选了就换算成实际落点并带进任务参数。"""
+    import subprocess
+    import sys
+
+    script = '''
+import os, sys, tempfile
+sys.path.insert(0, r"%s")
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+import cv2, numpy as np
+from labelforge.ui.video_dialog import VideoDialog
+
+tmp = tempfile.mkdtemp()
+video = os.path.join(tmp, "v.mp4")
+vw = cv2.VideoWriter(video, cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (704, 576))
+for i in range(20):
+    vw.write(np.zeros((576, 704, 3), np.uint8))
+vw.release()
+
+dialog = VideoDialog()
+dialog.set_video(video)
+extract_default = dialog.extract_size_combo.currentData()
+render_default = dialog.render_size_combo.currentData()
+original_hint = dialog.extract_size_hint.text()
+
+dialog.extract_size_combo.setCurrentIndex(2)      # 720p
+dialog._on_start_extract()
+extract_settings = dialog.settings()
+hint_720 = dialog.extract_size_hint.text()
+
+dialog.render_size_combo.setCurrentIndex(3)       # 1080p
+dialog._on_start_render()
+render_settings = dialog.settings()
+print("RESULT", repr((dialog.extract_size_combo.count(), extract_default,
+                      render_default, original_hint, hint_720,
+                      extract_settings.get("target_height"),
+                      render_settings.get("target_height"))))
+''' % str(ROOT)
+
+    proc = subprocess.run([sys.executable, "-c", script], capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", timeout=300)
+    out = (proc.stdout or "") + (proc.stderr or "")
+    line = [l for l in out.splitlines() if l.startswith("RESULT")]
+    assert line, f"子进程没有输出：{out[-1500:]}"
+    (count, extract_default, render_default, original_hint, hint_720,
+     extract_height, render_height) = eval(line[0][len("RESULT"):].strip())
+
+    assert count == 6, count
+    assert extract_default is None and render_default is None, "默认必须是原尺寸"
+    assert "704×576" in original_hint, original_hint
+    assert "880×720" in hint_720, hint_720
+    assert extract_height == 720, extract_height
+    assert render_height == 1080, render_height

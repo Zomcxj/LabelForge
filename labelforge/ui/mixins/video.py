@@ -99,7 +99,8 @@ class VideoMixin:
             settings["video_path"], settings["target_fps"],
             start=settings.get("start"), end=settings.get("end"),
             image_format=settings.get("image_format", "jpg"),
-            quality=settings.get("quality", 95), parent=self)
+            quality=settings.get("quality", 95),
+            target_height=settings.get("target_height"), parent=self)
         self._video_worker = worker
         self._video_settings = dict(settings)
         self._busy = True
@@ -349,6 +350,7 @@ class VideoMixin:
             min_hits=int(tracking_options.get("min_hits", 2)),
             class_names=settings.get("class_names"),
             snapshot=snapshot,
+            target_height=settings.get("target_height"),
         )
         self._render_worker = worker
         self._render_settings = dict(settings)

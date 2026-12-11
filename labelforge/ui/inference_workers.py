@@ -276,7 +276,8 @@ class VideoExtractWorker(QThread):
     failed = Signal(str)
 
     def __init__(self, video_path, target_fps, start=None, end=None,
-                 image_format="jpg", quality=95, parent=None):
+                 image_format="jpg", quality=95, parent=None,
+                 target_height=None):
         super().__init__(parent)
         self._video_path = video_path
         self._target_fps = target_fps
@@ -284,6 +285,7 @@ class VideoExtractWorker(QThread):
         self._end = end
         self._image_format = image_format
         self._quality = quality
+        self._target_height = target_height
         self._cancelled = False
 
     def run(self):
@@ -295,6 +297,7 @@ class VideoExtractWorker(QThread):
                 image_format=self._image_format, quality=self._quality,
                 cancel=lambda: self._cancelled,
                 progress=self.progress.emit,
+                target_height=self._target_height,
             )
             self.finished_ok.emit(result)
         except Exception as exc:
@@ -365,7 +368,7 @@ class VideoRenderWorker(QThread):
     def __init__(self, video_path, detector, output_path=None, resize_fn=None,
                  scope=None, render=None, class_filter=None, parent=None,
                  tracking=None, dataset=None, min_hits=2,
-                 class_names=None, snapshot=None):
+                 class_names=None, snapshot=None, target_height=None):
         super().__init__(parent)
         self._video_path = video_path
         self._detector = detector
@@ -379,6 +382,7 @@ class VideoRenderWorker(QThread):
         self._min_hits = min_hits
         self._class_names = class_names
         self._snapshot = snapshot
+        self._target_height = target_height
         self._cancelled = False
 
     def run(self):
@@ -397,6 +401,7 @@ class VideoRenderWorker(QThread):
                 min_hits=self._min_hits,
                 class_names=self._class_names,
                 snapshot=self._snapshot,
+                target_height=self._target_height,
                 cancel=lambda: self._cancelled,
                 progress=self.progress.emit,
             )

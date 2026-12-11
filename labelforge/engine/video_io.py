@@ -248,6 +248,29 @@ def _check_finite(value, name):
     return number
 
 
+# 导出尺寸下拉的可选高度（像素）；「原尺寸」用 None 表示。
+EXPORT_HEIGHTS = (480, 720, 1080, 1440, 2160)
+
+
+def scaled_size(width, height, target_height=None):
+    """按目标高度等比缩放后的尺寸；不缩放时原样返回。
+
+    宽度取偶数：mp4v 对奇数宽会截边（实测 65x49 回读成 64x48），与其让
+    验收环节报错，不如在这里就取整。保持宽高比、不补黑边——补边会改变
+    画面构图，而定高缩放在 4:3 之类非 16:9 的源上仍然完整保留内容。
+    """
+    width, height = int(width), int(height)
+    if not target_height or width <= 0 or height <= 0:
+        return width, height
+    target_height = int(target_height)
+    if target_height == height:
+        return width, height
+    out_width = max(2, int(round(width * (float(target_height) / height))))
+    if out_width % 2:
+        out_width += 1
+    return out_width, target_height
+
+
 def sample_timeline(src_fps, frame_count, dst_fps, start=None, end=None):
     """按时间决定采样帧：t_k = start + k/dst_fps，映射到最近的合法源帧。
 
@@ -310,6 +333,34 @@ def _load_cv2():
     return cv2
 
 
+# 容器报的帧数与跳转落点差多少才算「元数据在撒谎」。正常长 GOP 文件跳到
+# 最后一帧也会早落几帧（实测 696 帧的文件落到 689），那不是坏文件。
+_FRAME_COUNT_TOLERANCE_DIVISOR = 50
+
+
+def _trustworthy_frame_count(cv2, capture, frame_count):
+    """复核容器报的帧数；明显夸大的用跳转落点替代。
+
+    有些 IP 摄像头把 PS/TS 流塞进 `.mp4` 之类容器，帧数与时长会报成天文数字
+    （实测 14 秒的片段报 2386443 帧、95457 秒）。这类文件的跳转会被钳到真实
+    末尾，落点即真实帧数。
+    """
+    if frame_count <= 1:
+        return frame_count
+    try:
+        if not capture.set(cv2.CAP_PROP_POS_FRAMES, frame_count - 1):
+            return frame_count
+        landed = int(capture.get(cv2.CAP_PROP_POS_FRAMES))
+    except Exception:
+        return frame_count
+    if landed <= 0:
+        return frame_count
+    tolerance = max(2, frame_count // _FRAME_COUNT_TOLERANCE_DIVISOR)
+    if frame_count - landed <= tolerance:
+        return frame_count
+    return landed
+
+
 def probe(path):
     """探测视频元数据；读不出有效元数据直接报错，不产半成品。
 
@@ -329,6 +380,7 @@ def probe(path):
         frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
         width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
         height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        frame_count = _trustworthy_frame_count(cv2, capture, frame_count)
     finally:
         capture.release()
 
@@ -428,7 +480,7 @@ def _decode_at(capture, target_frame, current):
 
 def extract_frames(video_path, target_fps, start=None, end=None,
                    image_format="jpg", quality=95, output_dir=None,
-                   cancel=None, progress=None):
+                   cancel=None, progress=None, target_height=None):
     """按目标帧率抽帧，写图片与清单，返回 ExtractionResult。
 
     图片只有成功落盘才计入清单。取消、提前 EOF、写盘失败、实际帧数与探测
@@ -437,6 +489,7 @@ def extract_frames(video_path, target_fps, start=None, end=None,
     info = probe(video_path)
     timeline = sample_timeline(info.fps, info.frame_count, target_fps,
                                start=start, end=end)
+    out_width, out_height = scaled_size(info.width, info.height, target_height)
 
     # 参数校验通过后才创建输出目录，非法输入不留空目录
     out_dir = output_dir or output_dir_for(video_path)
@@ -450,7 +503,7 @@ def extract_frames(video_path, target_fps, start=None, end=None,
     manifest = Manifest(
         source=os.path.abspath(video_path),
         source_name=os.path.basename(video_path),
-        width=info.width, height=info.height,
+        width=out_width, height=out_height,
         source_fps=info.fps, frame_count=info.frame_count,
         duration=info.duration,
         target_fps=timeline.target_fps,
@@ -483,6 +536,12 @@ def extract_frames(video_path, target_fps, start=None, end=None,
                 break                      # 提前 EOF 或解码失败
             if progress:
                 progress(index + 1, len(timeline.samples))
+
+            if (out_width, out_height) != (info.width, info.height):
+                frame = cv2.resize(frame, (out_width, out_height),
+                                   interpolation=cv2.INTER_AREA
+                                   if out_height < info.height
+                                   else cv2.INTER_LINEAR)
 
             name = f"{stem}_{index + 1:06d}{suffix}"
             target = os.path.join(out_dir, name)
@@ -1010,14 +1069,15 @@ def _verify_rendered_output(tmp_path, info, cancel=None):
 def _cancelled_render_result(tmp_path, output_path, info, frames_written,
                              detected_total, track_count=0,
                              dropped_tracks=0, labelled_frames=0,
-                             low_score_kept=0):
+                             low_score_kept=0, output_info=None):
     """取消收尾：能播的半成品留在 `.partial.mp4`，正式输出名绝不占用。
 
     推理成片是全部功能里最慢的一条路径（18 秒视频要推理 541 次），用户中途取消时已经
     已处理的那部分不必丢弃：留一个可播放的半成品，比直接删除更有用。零帧取消
     或尺寸被截边的半成品是废的，直接清掉，不留打不开的假产物。
     """
-    if frames_written > 0 and _partial_is_playable(tmp_path, info):
+    if frames_written > 0 and _partial_is_playable(
+            tmp_path, output_info or info):
         partial = tmp_path
     else:
         _remove_quietly(tmp_path)
@@ -1035,7 +1095,7 @@ def render_video(video_path, detector, output_path=None, resize_fn=None,
                  scope=None, render=None, class_filter=None,
                  cancel=None, progress=None, on_frame=None,
                  tracking=None, dataset=None, min_hits=2,
-                 class_names=None, snapshot=None):
+                 class_names=None, snapshot=None, target_height=None):
     """原视频逐帧推理，把框画在每一帧上，再编码成新视频。
 
     与 抽帧合成（`compose_video`）的区别：画面来自原视频的全部帧而不是抽帧
@@ -1083,6 +1143,12 @@ def render_video(video_path, detector, output_path=None, resize_fn=None,
     if active_scope is not None:
         check_reference_size(active_scope, (info.width, info.height))
 
+    out_width, out_height = scaled_size(info.width, info.height, target_height)
+    # 验收环节比对的是产物尺寸：缩放后换一份 info，避免改动验收函数的签名
+    output_info = info
+    if (out_width, out_height) != (info.width, info.height):
+        from dataclasses import replace as _replace
+        output_info = _replace(info, width=out_width, height=out_height)
     tmp_path = os.path.join(
         parent, f".{os.path.basename(output_path)}.partial.mp4")
     capture = None
@@ -1132,7 +1198,7 @@ def render_video(video_path, detector, output_path=None, resize_fn=None,
             raise VideoError(f"无法打开视频：{info.path}")
 
         writer = cv2.VideoWriter(tmp_path, cv2.VideoWriter_fourcc(*"mp4v"),
-                                 info.fps, (info.width, info.height))
+                                 info.fps, (out_width, out_height))
         if not writer.isOpened():
             raise VideoError(f"编码器打不开：{tmp_path}")
 
@@ -1180,6 +1246,13 @@ def render_video(video_path, detector, output_path=None, resize_fn=None,
                 from .video_render import draw_boxes
                 rgb = draw_boxes(rgb, boxes, render)
 
+            # 落盘的干净帧保持源尺寸（标注坐标按源尺寸算），只有输出视频缩放
+            if (out_width, out_height) != (info.width, info.height):
+                rgb = cv2.resize(rgb, (out_width, out_height),
+                                 interpolation=cv2.INTER_AREA
+                                 if out_height < info.height
+                                 else cv2.INTER_LINEAR)
+
             # write() 的 Python 返回值是 None，不是成功布尔值，不能判失败；
             # 尺寸不符的帧会被静默丢弃，因此尺寸由回读验收环节校验
             writer.write(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
@@ -1204,12 +1277,13 @@ def render_video(video_path, detector, output_path=None, resize_fn=None,
         return _cancelled_render_result(
             tmp_path, output_path, info, frames_written, detected_total,
             track_count=track_count, dropped_tracks=dropped_tracks,
-            labelled_frames=labelled_frames, low_score_kept=low_score_kept)
+            labelled_frames=labelled_frames, low_score_kept=low_score_kept,
+            output_info=output_info)
 
     # 回读验收也要能取消：长视频的逐帧回读本身就要花时间，用户按了取消就该停
     try:
-        actual_frames, actual_fps = _verify_rendered_output(tmp_path, info,
-                                                            cancel=cancel)
+        actual_frames, actual_fps = _verify_rendered_output(
+            tmp_path, output_info, cancel=cancel)
     except _VerifyCancelled:
         return _cancelled_render_result(
             tmp_path, output_path, info, frames_written, detected_total,
