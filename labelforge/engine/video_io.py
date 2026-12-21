@@ -557,6 +557,22 @@ def output_dir_for(video_path):
     return candidate
 
 
+# 容器报的帧数比实际能解出的多多少，还当作「文件头多写」而不是「文件坏了」。
+# 实测监控封装的 .dav 报 696 帧、实际只解出 679（差 2.4%）：文件头按应有帧数
+# 记，实际流里丢了帧。真的中途坏掉或被截断的文件缺得远不止这个比例。
+_TAIL_SHORTFALL_DIVISOR = 25
+
+
+def _tail_shortfall_tolerated(reported, actual):
+    """实际帧数比容器报的少一点，算不算正常的文件头多写。
+
+    只容忍「少」：实际比报的多说明容器也没报准，同样要标未完成。
+    """
+    if actual > reported:
+        return False
+    return reported - actual <= max(2, reported // _TAIL_SHORTFALL_DIVISOR)
+
+
 def _decode_at(capture, target_frame, current):
     """顺序解码到 target_frame：grab() 快进、retrieve() 取帧。
 
@@ -578,10 +594,6 @@ def _decode_at(capture, target_frame, current):
 # 要两分钟；imencode 是纯 C++ 且释放 GIL，实测 4 线程约 3.4 倍加速。
 def _encode_workers():
     return max(1, min(4, os.cpu_count() or 1))
-
-
-# 低于这个像素数就不并发：小图编码实测 0.1~0.3ms，线程切换比编码还贵。
-ENCODE_PARALLEL_MIN_PIXELS = 200_000
 
 
 def extract_frames(video_path, target_fps, start=None, end=None,
@@ -728,8 +740,13 @@ def extract_frames(video_path, target_fps, start=None, end=None,
             executor.shutdown(wait=True)
 
     expected = len(timeline.samples)
-    truncated = (start is None and end is None
-                 and actual_count != info.frame_count)
+    full = start is None and end is None
+    # 容器多报的帧本就不存在，不算「少抽了」：按实际帧数重算预期张数，
+    # 否则全片按源帧率抽时会被容器那几个不存在的采样点判成未完成。
+    tail_ok = full and _tail_shortfall_tolerated(info.frame_count, actual_count)
+    if tail_ok and actual_count > 0:
+        expected = len(sample_timeline(info.fps, actual_count, target_fps).samples)
+    truncated = full and actual_count != info.frame_count and not tail_ok
     manifest.frames = frames
     manifest.complete = bool(frames) and not cancelled and not truncated \
         and len(frames) == expected

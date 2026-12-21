@@ -473,6 +473,116 @@ def test_extract_frames_actual_count_is_real_frame_count_on_truncated_video(tmp_
     assert result.manifest.complete is False
 
 
+def test_extract_frames_completes_when_the_container_overstates_the_frame_count(
+        tmp_path, monkeypatch):
+    """容器帧数小幅虚高、但能解出的帧全在末尾连续：这批图是完整的，标 complete。
+
+    监控封装的 .dav 实测报 696 帧、实际只解出 679（差 2.4%），末尾那几帧是
+    文件头多写的。它们本来就不存在，不算「抽帧失败」——报未完成会让用户以为
+    出了问题，实际每张图都在。
+    """
+    from labelforge.engine import video_io
+
+    video = _make_video(tmp_path / "clip.mp4", range(100), fps=10.0)
+    real_probe = video_io.probe
+
+    def lying_probe(path):
+        info = real_probe(path)
+        return video_io.VideoInfo(path=info.path, fps=info.fps, frame_count=103,
+                                  width=info.width, height=info.height,
+                                  duration=10.3)
+
+    monkeypatch.setattr(video_io, "probe", lying_probe)
+
+    result = video_io.extract_frames(str(video), target_fps=10.0)
+
+    # 实际 100 帧全抽到了（0..99），容器多报 3 帧
+    assert result.actual_frame_count == 100
+    assert len(result.manifest.frames) == 100
+    assert result.manifest.complete is True
+
+
+def test_extract_frames_completes_when_every_frame_is_extracted_below_a_lying_container(
+        tmp_path, monkeypatch):
+    """按源帧率全片抽：容器多报的采样点不该把已完成判成未完成。"""
+    from labelforge.engine import video_io
+
+    video = _make_video(tmp_path / "clip.mp4", range(100), fps=10.0)
+    real_probe = video_io.probe
+
+    def lying_probe(path):
+        info = real_probe(path)
+        return video_io.VideoInfo(path=info.path, fps=info.fps, frame_count=103,
+                                  width=info.width, height=info.height,
+                                  duration=10.3)
+
+    monkeypatch.setattr(video_io, "probe", lying_probe)
+
+    # 目标帧率 = 源帧率：容器说 103 帧就有 103 个采样点，实际只能解出 100 张
+    result = video_io.extract_frames(str(video), target_fps=10.0)
+
+    assert len(result.manifest.frames) == 100
+    assert result.manifest.complete is True
+
+
+def test_extract_frames_stays_incomplete_when_decoding_stops_in_the_middle(
+        tmp_path, monkeypatch):
+    """解到一半就断（帧不连续）：真坏了，必须标未完成。
+
+    与「容器末尾多写」的区别在连续性：中途坏掉时已解出的帧数远少于实际
+    帧数，尾部缺失比容器误差大得多。
+    """
+    from labelforge.engine import video_io
+
+    video = _make_video(tmp_path / "clip.mp4", range(100), fps=10.0)
+    real_probe = video_io.probe
+
+    def lying_probe(path):
+        info = real_probe(path)
+        return video_io.VideoInfo(path=info.path, fps=info.fps, frame_count=100,
+                                  width=info.width, height=info.height,
+                                  duration=10.0)
+
+    monkeypatch.setattr(video_io, "probe", lying_probe)
+
+    # 只让前 30 帧可解：模拟文件中断
+    real_decode = video_io._decode_at
+
+    def broken_decode(capture, target_frame, current):
+        if target_frame >= 30:
+            return None, current
+        return real_decode(capture, target_frame, current)
+
+    monkeypatch.setattr(video_io, "_decode_at", broken_decode)
+
+    result = video_io.extract_frames(str(video), target_fps=10.0)
+
+    assert result.manifest.complete is False
+    assert len(result.manifest.frames) < 100
+
+
+def test_extract_frames_tolerates_a_small_tail_mismatch_only_below_the_limit(
+        tmp_path, monkeypatch):
+    """末尾差得太多（超出容器误差的容忍范围）仍算未完成。"""
+    from labelforge.engine import video_io
+
+    video = _make_video(tmp_path / "clip.mp4", range(20), fps=10.0)
+    real_probe = video_io.probe
+
+    def lying_probe(path):
+        info = real_probe(path)
+        # 实际 20 帧，报 200：差 180 帧，远超容忍
+        return video_io.VideoInfo(path=info.path, fps=info.fps, frame_count=200,
+                                  width=info.width, height=info.height,
+                                  duration=20.0)
+
+    monkeypatch.setattr(video_io, "probe", lying_probe)
+
+    result = video_io.extract_frames(str(video), target_fps=10.0)
+
+    assert result.manifest.complete is False
+
+
 def test_extract_frames_does_not_claim_success_when_image_write_fails(tmp_path, monkeypatch):
     """图片写入失败时不能报假成功：该帧不进清单，整体标未完成。
 
@@ -561,8 +671,8 @@ def test_extract_frames_manifest_throttle_still_marks_incomplete_on_cancel(tmp_p
 def test_extract_frames_encodes_images_in_parallel(tmp_path, monkeypatch):
     """写图要并发：4K 单张 jpg 编码实测 180ms，单线程抽 696 帧要两分钟。
 
-    用慢速 write_image 模拟编码耗时，并在同一个测试里量串行与并行——
-    绝对耗时在并行跑测试的机器上不稳，相对比值才可靠。
+    直接量并发度，不量耗时：机器一忙，并行耗时也能涨到和串行差不多
+    （实测负载高时 0.47s vs 0.63s），时间比值断言会假报失败。
     """
     import time
 
@@ -571,33 +681,39 @@ def test_extract_frames_encodes_images_in_parallel(tmp_path, monkeypatch):
     video = _make_video(tmp_path / "clip.mp4", range(12), fps=10.0)
     real_write = video_io.write_image
     threads = set()
+    lock = threading.Lock()
+    state = {"now": 0, "peak": 0}
 
     def slow_write(path, frame, ext="jpg", quality=95):
-        threads.add(threading.get_ident())
+        with lock:
+            threads.add(threading.get_ident())
+            state["now"] += 1
+            state["peak"] = max(state["peak"], state["now"])
         time.sleep(0.05)
-        return real_write(path, frame, ext=ext, quality=quality)
+        try:
+            return real_write(path, frame, ext=ext, quality=quality)
+        finally:
+            with lock:
+                state["now"] -= 1
 
     monkeypatch.setattr(video_io, "write_image", slow_write)
 
     monkeypatch.setattr(video_io, "_encode_workers", lambda: 1)
-    t0 = time.perf_counter()
     serial = video_io.extract_frames(
         str(video), target_fps=10.0, output_dir=str(tmp_path / "serial"))
-    serial_elapsed = time.perf_counter() - t0
     assert serial.manifest.complete is True
+    assert state["peak"] == 1, "单线程时不该同时写多张"
 
     threads.clear()
+    state.update(now=0, peak=0)
     monkeypatch.setattr(video_io, "_encode_workers", lambda: 4)
-    t0 = time.perf_counter()
     result = video_io.extract_frames(
         str(video), target_fps=10.0, output_dir=str(tmp_path / "parallel"))
-    elapsed = time.perf_counter() - t0
 
     assert len(result.manifest.frames) == 12
     assert result.manifest.complete is True
     assert len(threads) > 1, f"写图只用了 {len(threads)} 个线程，没并发"
-    assert elapsed < serial_elapsed * 0.7, (
-        f"并行没快多少：{elapsed:.2f}s vs 串行 {serial_elapsed:.2f}s")
+    assert state["peak"] > 1, f"写图最多同时 {state['peak']} 张，没并发"
 
 
 def test_extract_frames_parallel_writes_keep_manifest_order(tmp_path, monkeypatch):
