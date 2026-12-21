@@ -4,7 +4,9 @@ sample_timeline 是纯函数，不碰 cv2；解码相关用例用合成短视频
 可辨认的帧号，断言抽出的正是期望帧，而不是只数张数。
 """
 import json
+import os
 import pathlib
+import threading
 
 import cv2
 import numpy as np
@@ -472,16 +474,24 @@ def test_extract_frames_actual_count_is_real_frame_count_on_truncated_video(tmp_
 
 
 def test_extract_frames_does_not_claim_success_when_image_write_fails(tmp_path, monkeypatch):
-    """图片写入失败时不能报假成功：该帧不进清单，整体标未完成。"""
+    """图片写入失败时不能报假成功：该帧不进清单，整体标未完成。
+
+    并行写入下「写了几次」是实现细节（失败时还有在飞的图），真正要守的是
+    两件事：失败帧不进清单；磁盘上不留没被清单记录的孤儿图——合成现在按
+    文件名读目录，孤儿图会被一起合进去。
+    """
     from labelforge.engine import video_io
 
     video = _make_video(tmp_path / "clip.mp4", range(60), fps=10.0)
     real_write = video_io.write_image
     state = {"count": 0}
+    lock = threading.Lock()
 
     def flaky_write(path, frame, ext="jpg", quality=95):
-        state["count"] += 1
-        if state["count"] == 3:
+        with lock:
+            state["count"] += 1
+            index = state["count"]
+        if index == 3:
             raise video_io.VideoError("模拟写盘失败")
         return real_write(path, frame, ext=ext, quality=quality)
 
@@ -491,7 +501,153 @@ def test_extract_frames_does_not_claim_success_when_image_write_fails(tmp_path, 
 
     assert result.manifest.complete is False
     assert len(result.manifest.frames) == 2
-    assert state["count"] == 3
+    assert state["count"] >= 3, "第 3 次写入应当已经发生"
+    on_disk = sorted(p.name for p in pathlib.Path(result.output_dir).glob("*.jpg"))
+    in_manifest = sorted(f.file for f in result.manifest.frames)
+    assert on_disk == in_manifest, f"磁盘上有清单外的孤儿图：{on_disk} != {in_manifest}"
+
+
+def test_extract_frames_throttles_manifest_writes(tmp_path, monkeypatch):
+    """清单写入必须节流：逐帧重写是 O(n^2)，长视频光写清单就比写图还慢。
+
+    实测 3000 帧的抽帧，仅清单写入就要 49 秒。保留「中断也能看出抽到哪」
+    的意图，但按帧数间隔写；收尾仍写最终版，所以最终清单必须完整。
+    """
+    from labelforge.engine import video_io
+
+    video = _make_video(tmp_path / "clip.mp4", range(200), fps=10.0)
+    real_write = video_io.write_manifest
+    calls = []
+
+    def counting_write(path, manifest):
+        calls.append(len(manifest.frames))
+        return real_write(path, manifest)
+
+    monkeypatch.setattr(video_io, "write_manifest", counting_write)
+
+    result = video_io.extract_frames(str(video), target_fps=10.0)
+
+    assert len(result.manifest.frames) == 200
+    assert result.manifest.complete is True
+    # 开跑写一次（complete: false）、收尾写一次，中间只按间隔写
+    assert len(calls) < 40, f"清单写入没节流：{len(calls)} 次 / 200 帧"
+    assert calls[0] == 0 and calls[-1] == 200
+    # 磁盘上的最终清单必须与结果一致
+    loaded = video_io.read_manifest(result.manifest_path)
+    assert loaded.complete is True
+    assert len(loaded.frames) == 200
+
+
+def test_extract_frames_manifest_throttle_still_marks_incomplete_on_cancel(tmp_path):
+    """节流不能把取消也节流掉：取消后磁盘上的清单必须是未完成状态。"""
+    from labelforge.engine import video_io
+
+    video = _make_video(tmp_path / "clip.mp4", range(120), fps=10.0)
+    calls = []
+
+    def cancel():
+        calls.append(1)
+        return len(calls) > 7
+
+    result = video_io.extract_frames(str(video), target_fps=10.0, cancel=cancel)
+
+    assert result.cancelled is True
+    loaded = video_io.read_manifest(result.manifest_path)
+    assert loaded.complete is False
+    assert len(loaded.frames) == len(result.manifest.frames)
+    assert 0 < len(loaded.frames) < 120
+
+
+def test_extract_frames_encodes_images_in_parallel(tmp_path, monkeypatch):
+    """写图要并发：4K 单张 jpg 编码实测 180ms，单线程抽 696 帧要两分钟。
+
+    用慢速 write_image 模拟编码耗时，并在同一个测试里量串行与并行——
+    绝对耗时在并行跑测试的机器上不稳，相对比值才可靠。
+    """
+    import time
+
+    from labelforge.engine import video_io
+
+    video = _make_video(tmp_path / "clip.mp4", range(12), fps=10.0)
+    real_write = video_io.write_image
+    threads = set()
+
+    def slow_write(path, frame, ext="jpg", quality=95):
+        threads.add(threading.get_ident())
+        time.sleep(0.05)
+        return real_write(path, frame, ext=ext, quality=quality)
+
+    monkeypatch.setattr(video_io, "write_image", slow_write)
+
+    monkeypatch.setattr(video_io, "_encode_workers", lambda: 1)
+    t0 = time.perf_counter()
+    serial = video_io.extract_frames(
+        str(video), target_fps=10.0, output_dir=str(tmp_path / "serial"))
+    serial_elapsed = time.perf_counter() - t0
+    assert serial.manifest.complete is True
+
+    threads.clear()
+    monkeypatch.setattr(video_io, "_encode_workers", lambda: 4)
+    t0 = time.perf_counter()
+    result = video_io.extract_frames(
+        str(video), target_fps=10.0, output_dir=str(tmp_path / "parallel"))
+    elapsed = time.perf_counter() - t0
+
+    assert len(result.manifest.frames) == 12
+    assert result.manifest.complete is True
+    assert len(threads) > 1, f"写图只用了 {len(threads)} 个线程，没并发"
+    assert elapsed < serial_elapsed * 0.7, (
+        f"并行没快多少：{elapsed:.2f}s vs 串行 {serial_elapsed:.2f}s")
+
+
+def test_extract_frames_parallel_writes_keep_manifest_order(tmp_path, monkeypatch):
+    """并发后清单顺序仍按采样顺序，不能按完成先后乱序。"""
+    import time
+
+    from labelforge.engine import video_io
+
+    video = _make_video(tmp_path / "clip.mp4", range(30), fps=10.0)
+    real_write = video_io.write_image
+
+    def slow_write(path, frame, ext="jpg", quality=95):
+        # 序号越大越慢：后写的先完成，顺序错乱会被立刻暴露
+        time.sleep(0.01 * (30 - int(os.path.basename(path).split("_")[-1][:6])))
+        return real_write(path, frame, ext=ext, quality=quality)
+
+    monkeypatch.setattr(video_io, "write_image", slow_write)
+
+    result = video_io.extract_frames(str(video), target_fps=10.0)
+
+    assert [f.source_frame for f in result.manifest.frames] == list(range(30))
+    assert [f.file for f in result.manifest.frames] == [
+        f"clip_{i + 1:06d}.jpg" for i in range(30)]
+
+
+def test_extract_frames_parallel_write_failure_still_marks_incomplete(tmp_path, monkeypatch):
+    """并发下某一帧写失败：该帧不进清单、整体标未完成，其余照常落盘。"""
+    from labelforge.engine import video_io
+
+    video = _make_video(tmp_path / "clip.mp4", range(40), fps=10.0)
+    real_write = video_io.write_image
+    state = {"count": 0}
+    lock = threading.Lock()
+
+    def flaky_write(path, frame, ext="jpg", quality=95):
+        with lock:
+            state["count"] += 1
+            index = state["count"]
+        if index == 3:
+            raise video_io.VideoError("模拟写盘失败")
+        return real_write(path, frame, ext=ext, quality=quality)
+
+    monkeypatch.setattr(video_io, "write_image", flaky_write)
+
+    result = video_io.extract_frames(str(video), target_fps=10.0)
+
+    assert result.manifest.complete is False
+    assert len(result.manifest.frames) < 40
+    for entry in result.manifest.frames:
+        assert (tmp_path / "clip_frames" / entry.file).exists()
 
 
 def test_extract_frames_result_can_be_loaded_as_dataset(tmp_path):
@@ -854,6 +1010,7 @@ class _FakeCapture:
         self._pos = 0
         self._width = width
         self._height = height
+        self.seeks = 0                 # 末帧 seek 的次数（探针只该在可疑时做）
 
     def isOpened(self):
         return True
@@ -874,6 +1031,7 @@ class _FakeCapture:
     def set(self, prop, value):
         if prop != cv2.CAP_PROP_POS_FRAMES:
             return False
+        self.seeks += 1
         self._pos = max(0, min(int(value), self._real - self._slack))
         return True
 
@@ -900,6 +1058,40 @@ def _patch_capture(monkeypatch, capture):
         VideoCapture=lambda _path: capture,
     )
     monkeypatch.setattr(video_io, "_load_cv2", lambda: fake)
+
+
+def test_probe_skips_the_seek_when_the_file_size_rules_out_a_lie(tmp_path, monkeypatch):
+    """诚实文件不该付跳末帧的代价：.dav 实测那一步就要 3 秒。
+
+    用「文件大小 ÷ 报的帧数」预筛：实测说谎的容器 0.8 字节/帧，
+    而诚实文件的下限约 17.6 字节/帧（全黑 16x16 也到得了）。
+    """
+    from labelforge.engine import video_io
+
+    fake_file = tmp_path / "ok.dav"
+    fake_file.write_bytes(b"\x00" * 65536)        # 65536 / 696 ≈ 94 字节/帧
+    capture = _FakeCapture(fps=12.0, frame_count=696, real_count=696)
+    _patch_capture(monkeypatch, capture)
+
+    info = probe(str(fake_file))
+
+    assert info.frame_count == 696
+    assert capture.seeks == 0, f"诚实文件仍做了 {capture.seeks} 次末帧 seek"
+
+
+def test_probe_still_verifies_a_file_whose_frame_count_is_impossible(tmp_path, monkeypatch):
+    """每帧不足 1 字节显然不可能，这种才去 seek 复核。"""
+    from labelforge.engine import video_io
+
+    fake_file = tmp_path / "broken.mp4"
+    fake_file.write_bytes(b"\x00" * 1000)         # 1000 / 2386443 ≈ 0 字节/帧
+    capture = _FakeCapture(fps=25.0, frame_count=2386443, real_count=350)
+    _patch_capture(monkeypatch, capture)
+
+    info = probe(str(fake_file))
+
+    assert info.frame_count == 350
+    assert capture.seeks >= 1, "可疑文件必须 seek 复核"
 
 
 def test_probe_ignores_frame_count_inflated_by_a_broken_container(tmp_path, monkeypatch):
@@ -929,6 +1121,103 @@ def test_probe_keeps_frame_count_when_seek_lands_a_few_frames_early(tmp_path, mo
 
     assert info.frame_count == 696
     assert info.duration == pytest.approx(58.0)
+
+
+def test_probe_reuses_cached_result_for_an_unchanged_file(tmp_path, monkeypatch):
+    """同一个文件在弹窗与后台任务里各探一次是纯浪费，第二次直接复用。
+
+    .dav 实测每次探测 3 秒（跳末帧复核帧数），选完视频再开始抽帧就是两次。
+    """
+    from labelforge.engine import video_io
+
+    video = _make_video(tmp_path / "clip.mp4", range(20), fps=10.0)
+    opened = []
+    real_load = video_io._load_cv2
+
+    def counting_load():
+        opened.append(1)
+        return real_load()
+
+    monkeypatch.setattr(video_io, "_load_cv2", counting_load)
+
+    first = video_io.probe(str(video))
+    second = video_io.probe(str(video))
+
+    assert first == second
+    assert len(opened) == 1, f"同一文件被探了 {len(opened)} 次"
+
+
+def test_probe_reprobes_after_the_file_is_replaced(tmp_path):
+    """缓存不能盖住被换掉的文件：大小或修改时间变了就必须重探。"""
+    from labelforge.engine import video_io
+
+    video = _make_video(tmp_path / "clip.mp4", range(20), fps=10.0)
+    first = video_io.probe(str(video))
+
+    replacement = _make_video(tmp_path / "clip2.mp4", range(40), fps=10.0)
+    replacement.replace(video)
+
+    second = video_io.probe(str(video))
+
+    assert second.frame_count == 40
+    assert second.frame_count != first.frame_count
+
+
+def test_preview_frame_returns_a_small_bgr_image_of_the_first_frame(tmp_path):
+    """首帧预览：缩到指定框内、保持宽高比，供弹窗里看一眼是不是选对了片子。"""
+    from labelforge.engine.video_io import preview_frame
+
+    video = _make_video(tmp_path / "clip.mp4", range(20), fps=10.0)
+
+    frame = preview_frame(str(video), max_width=32, max_height=24)
+
+    assert frame is not None
+    height, width = frame.shape[:2]
+    assert (width, height) == (32, 24)
+    assert frame.dtype == np.uint8
+
+
+def test_preview_frame_never_upscales_a_small_video(tmp_path):
+    """小图不放大：放大只会糊，还白花时间。"""
+    from labelforge.engine.video_io import preview_frame
+
+    video = _make_video(tmp_path / "clip.mp4", range(10), fps=10.0)
+
+    frame = preview_frame(str(video), max_width=640, max_height=480)
+
+    assert frame is not None
+    assert frame.shape[:2] == (FRAME_H, FRAME_W)
+
+
+def test_preview_frame_keeps_aspect_ratio_for_wide_video(tmp_path):
+    """宽高比要守住：16:9 的源缩到 64x64 框里应是 64x36，不能压成正方形。"""
+    from labelforge.engine.video_io import preview_frame
+
+    path = tmp_path / "wide.mp4"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"),
+                             10.0, (160, 90))
+    assert writer.isOpened()
+    for _ in range(5):
+        writer.write(np.zeros((90, 160, 3), np.uint8))
+    writer.release()
+
+    frame = preview_frame(str(path), max_width=64, max_height=64)
+
+    assert frame is not None
+    height, width = frame.shape[:2]
+    assert width == 64
+    assert height == 36, f"16:9 压成了 {width}x{height}"
+
+
+def test_preview_frame_returns_none_instead_of_raising(tmp_path):
+    """预览只是锦上添花：文件坏了返回 None，不能拖垮整个弹窗。"""
+    from labelforge.engine.video_io import preview_frame
+
+    broken = tmp_path / "broken.mp4"
+    broken.write_bytes(b"not a video")
+
+    assert preview_frame(str(broken)) is None
+    assert preview_frame(str(tmp_path / "没有.mp4")) is None
 
 
 def test_video_filter_accepts_dav_and_other_containers():

@@ -9,6 +9,8 @@ cv2 只在真正解码的函数里导入（与 onnxruntime 同样处理），缺
 import json
 import math
 import os
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import List
 
@@ -16,6 +18,11 @@ import numpy as np
 
 MANIFEST_NAME = "video_manifest.json"
 MANIFEST_VERSION = 1
+
+# 抽帧过程中每写这么多张图才落一次清单。逐帧重写整份 JSON 是 O(n^2)：
+# 实测 3000 帧光写清单就要 49 秒，比写图片本身还慢。按间隔落盘既保留
+# 「进程被强杀也能看出抽到哪」的意图，又不会把长视频拖成分钟级。
+MANIFEST_WRITE_STRIDE = 10
 
 
 class VideoError(RuntimeError):
@@ -271,6 +278,18 @@ def scaled_size(width, height, target_height=None):
     return out_width, target_height
 
 
+def estimate_extract_count(info, target_fps, start=None, end=None):
+    """按采样时间轴算出实际会抽几张；参数非法时抛 VideoError。
+
+    张数不是「时长 × 帧率」的简单相乘：采样按时间算，起止落在半帧上会
+    多一张少一张。直接复用 `sample_timeline`，界面报的数才与引擎真正抽出
+    的张数一致。非法范围同样抛错，由调用方决定怎么提示。
+    """
+    timeline = sample_timeline(info.fps, info.frame_count, target_fps,
+                               start=start, end=end)
+    return len(timeline.samples)
+
+
 def sample_timeline(src_fps, frame_count, dst_fps, start=None, end=None):
     """按时间决定采样帧：t_k = start + k/dst_fps，映射到最近的合法源帧。
 
@@ -337,15 +356,26 @@ def _load_cv2():
 # 最后一帧也会早落几帧（实测 696 帧的文件落到 689），那不是坏文件。
 _FRAME_COUNT_TOLERANCE_DIVISOR = 50
 
+# 每帧至少这么多字节才认为帧数可能是真的。实测说谎的容器 0.8 字节/帧，
+# 而诚实文件的下限约 17.6 字节/帧（全黑 16x16 也到得了），取 4 留足余量。
+_MIN_BYTES_PER_FRAME = 4
 
-def _trustworthy_frame_count(cv2, capture, frame_count):
+
+def _trustworthy_frame_count(cv2, capture, frame_count, file_size=None):
     """复核容器报的帧数；明显夸大的用跳转落点替代。
 
     有些 IP 摄像头把 PS/TS 流塞进 `.mp4` 之类容器，帧数与时长会报成天文数字
     （实测 14 秒的片段报 2386443 帧、95457 秒）。这类文件的跳转会被钳到真实
     末尾，落点即真实帧数。
+
+    跳末帧这一步很贵（.dav 实测 3 秒），所以先用文件大小预筛：每帧不足
+    `_MIN_BYTES_PER_FRAME` 字节时帧数显然不可能，才值得去 seek。诚实文件
+    直接信容器报的值。
     """
     if frame_count <= 1:
+        return frame_count
+    if file_size is not None and \
+            file_size >= frame_count * _MIN_BYTES_PER_FRAME:
         return frame_count
     try:
         if not capture.set(cv2.CAP_PROP_POS_FRAMES, frame_count - 1):
@@ -361,17 +391,41 @@ def _trustworthy_frame_count(cv2, capture, frame_count):
     return landed
 
 
+# 探测结果缓存：(真实路径) -> (大小, 修改时间, VideoInfo)。弹窗选完视频探一次、
+# 后台任务启动再探一次，.dav 实测每次 3 秒；文件没变就没必要重探。大小与
+# 修改时间任一变化即视为换了文件，重新探测。
+_PROBE_CACHE = {}
+
+
+def _probe_cache_key(path):
+    """缓存键：真实路径 + 大小 + 修改时间；取不到元数据时不走缓存。"""
+    try:
+        resolved = os.path.realpath(path)
+        stat = os.stat(resolved)
+    except OSError:
+        return None
+    return (resolved, stat.st_size, stat.st_mtime_ns)
+
+
 def probe(path):
     """探测视频元数据；读不出有效元数据直接报错，不产半成品。
 
     帧率/尺寸/帧数任一无效（0/负/非有限）都报错：后续时间轴按这些值
     计算，放任无效值会算出空时间轴或错帧号。
     """
-    cv2 = _load_cv2()
-
     if not os.path.isfile(path):
         raise VideoError(f"视频文件不存在：{path}")
 
+    key = _probe_cache_key(path)
+    cached = _PROBE_CACHE.get(key) if key is not None else None
+    if cached is not None:
+        return cached
+
+    cv2 = _load_cv2()
+    try:
+        file_size = os.path.getsize(path)
+    except OSError:
+        file_size = None
     capture = cv2.VideoCapture(path)
     try:
         if not capture.isOpened():
@@ -380,7 +434,8 @@ def probe(path):
         frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
         width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
         height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        frame_count = _trustworthy_frame_count(cv2, capture, frame_count)
+        frame_count = _trustworthy_frame_count(cv2, capture, frame_count,
+                                               file_size=file_size)
     finally:
         capture.release()
 
@@ -391,10 +446,51 @@ def probe(path):
     if width <= 0 or height <= 0:
         raise VideoError(f"视频尺寸无效：{width}x{height}（{path}）")
 
-    return VideoInfo(
+    info = VideoInfo(
         path=path, fps=fps, frame_count=frame_count,
         width=width, height=height, duration=frame_count / fps,
     )
+    if key is not None:
+        _PROBE_CACHE[key] = info
+    return info
+
+
+def preview_frame(path, max_width=320, max_height=180):
+    """取首帧缩到给定框内，返回 BGR 数组；读不出来返回 None。
+
+    预览只是让用户确认选对了片子，不是功能路径：任何失败都返回 None，
+    由调用方决定不显示，不能因为预览把整个弹窗拖垮。只缩不放——放大
+    既糊又白花时间。实测 4K 的 .dav 取首帧加缩放约 0.36 秒。
+    """
+    if not os.path.isfile(path):
+        return None
+    try:
+        cv2 = _load_cv2()
+        capture = cv2.VideoCapture(path)
+    except Exception:
+        return None
+    try:
+        if not capture.isOpened():
+            return None
+        ok, frame = capture.read()
+    except Exception:
+        return None
+    finally:
+        capture.release()
+    if not ok or frame is None:
+        return None
+    height, width = frame.shape[:2]
+    if width <= 0 or height <= 0:
+        return None
+    scale = min(max_width / float(width), max_height / float(height), 1.0)
+    if scale >= 1.0:
+        return frame
+    size = (max(1, int(round(width * scale))),
+            max(1, int(round(height * scale))))
+    try:
+        return cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+    except Exception:
+        return None
 
 
 def read_image(path):
@@ -478,6 +574,16 @@ def _decode_at(capture, target_frame, current):
     return frame, current
 
 
+# 抽帧时并发编码的线程数。4K 单张 jpg 编码实测 180ms，单线程抽 696 帧
+# 要两分钟；imencode 是纯 C++ 且释放 GIL，实测 4 线程约 3.4 倍加速。
+def _encode_workers():
+    return max(1, min(4, os.cpu_count() or 1))
+
+
+# 低于这个像素数就不并发：小图编码实测 0.1~0.3ms，线程切换比编码还贵。
+ENCODE_PARALLEL_MIN_PIXELS = 200_000
+
+
 def extract_frames(video_path, target_fps, start=None, end=None,
                    image_format="jpg", quality=95, output_dir=None,
                    cancel=None, progress=None, target_height=None):
@@ -485,6 +591,9 @@ def extract_frames(video_path, target_fps, start=None, end=None,
 
     图片只有成功落盘才计入清单。取消、提前 EOF、写盘失败、实际帧数与探测
     不符都不会被当作成功：清单标记 complete: false，已完成的部分保留。
+
+    解码必须顺序做（grab/retrieve 没有随机访问），编码写盘则并发：解码
+    实测 0.2~5ms/帧，而 4K 编码 180ms/张，瓶颈全在编码上。
     """
     info = probe(video_path)
     timeline = sample_timeline(info.fps, info.frame_count, target_fps,
@@ -523,6 +632,29 @@ def extract_frames(video_path, target_fps, start=None, end=None,
     # 开始就写 complete: false，中断/强制结束都留下未完成标记，不冒充完整
     write_manifest(manifest_path, manifest)
 
+    # 解码顺序做、编码并发：提交顺序与采样顺序一致，完成顺序不可靠，
+    # 所以按提交顺序收集（`deque` 先进先出），清单顺序才稳定。
+    workers = _encode_workers()
+    executor = ThreadPoolExecutor(max_workers=workers) if workers > 1 else None
+    pending = deque()
+
+    def _drain(limit):
+        """把最早的写入结果按顺序收进清单；返回是否遇到写失败。"""
+        while pending and (limit is None or len(pending) > limit):
+            _name, entry, target, future = pending.popleft()
+            try:
+                future.result()
+            except VideoError:
+                _remove_quietly(target)
+                return True
+            frames.append(entry)
+            # 按间隔落盘：进程被强杀时仍能看出抽到哪，又不必逐帧重写整份清单
+            if len(frames) % MANIFEST_WRITE_STRIDE == 0:
+                manifest.frames = frames
+                write_manifest(manifest_path, manifest)
+        return False
+
+    write_failed = False
     try:
         if not capture.isOpened():
             raise VideoError(f"无法打开视频：{video_path}")
@@ -545,17 +677,42 @@ def extract_frames(video_path, target_fps, start=None, end=None,
 
             name = f"{stem}_{index + 1:06d}{suffix}"
             target = os.path.join(out_dir, name)
-            try:
-                write_image(target, frame, image_format, quality)
-            except VideoError:
-                break                      # 写盘失败：该帧不进清单
-            frames.append(ManifestFrame(
+            entry = ManifestFrame(
                 file=name, source_frame=sample.source_frame,
                 timestamp=sample.timestamp, sample_time=sample.sample_time,
-            ))
-            # 每写一张就更新清单：进程被强杀时也能看出抽到哪
-            manifest.frames = frames
-            write_manifest(manifest_path, manifest)
+            )
+            if executor is None:
+                try:
+                    write_image(target, frame, image_format, quality)
+                except VideoError:
+                    write_failed = True
+                    break
+                frames.append(entry)
+                if len(frames) % MANIFEST_WRITE_STRIDE == 0:
+                    manifest.frames = frames
+                    write_manifest(manifest_path, manifest)
+                continue
+
+            pending.append((name, entry, target,
+                            executor.submit(write_image, target, frame,
+                                            image_format, quality)))
+            # 只保留在飞的这么多张：解码快、编码慢，不限窗口会把内存吃光
+            if _drain(workers * 2):
+                write_failed = True
+                break
+
+        if not write_failed:
+            _drain(None)
+        else:
+            # 失败时还在飞的图会照常落盘，但它们没进清单。合成现在按文件名
+            # 读目录，留在盘上的孤儿图会被合进去，所以必须删掉。
+            for _name, _entry, target, future in pending:
+                try:
+                    future.result()
+                except Exception:
+                    pass
+                _remove_quietly(target)
+            pending.clear()
 
         # 全片抽帧需读至 EOF 核对计数；指定片段只验证该片段所需帧
         if not cancelled and start is None and end is None:
@@ -566,6 +723,9 @@ def extract_frames(video_path, target_fps, start=None, end=None,
             actual_count = current
     finally:
         capture.release()
+        if executor is not None:
+            # 等还在写的图收尾：不等待会留下没人管的线程写文件
+            executor.shutdown(wait=True)
 
     expected = len(timeline.samples)
     truncated = (start is None and end is None
