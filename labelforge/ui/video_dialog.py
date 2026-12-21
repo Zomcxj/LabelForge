@@ -14,6 +14,7 @@
 import os
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QAbstractSpinBox, QCheckBox, QComboBox, QDialog,
     QDoubleSpinBox,
@@ -32,6 +33,16 @@ VIDEO_FILTER = ("视频文件 (*.mp4 *.avi *.mov *.mkv *.flv *.wmv *.webm *.m4v 
                 "*.dav *.ts *.m2ts *.mts *.mpg *.mpeg *.3gp *.vob *.rmvb *.asf);;"
                 "所有文件 (*)")
 
+# 拖放接受的视频后缀（与选择框同一份，避免两处各写一遍）
+VIDEO_SUFFIXES = (
+    ".mp4", ".avi", ".mov", ".mkv", ".flv", ".wmv", ".webm", ".m4v",
+    ".dav", ".ts", ".m2ts", ".mts", ".mpg", ".mpeg", ".3gp", ".vob",
+    ".rmvb", ".asf",
+)
+
+# 预览缩略图的最大显示尺寸（宽, 高）；按比例缩到框内，不放大
+PREVIEW_BOX = (320, 180)
+
 # 导出尺寸：(显示名, 目标高度)；None = 原尺寸
 SIZE_CHOICES = (
     ("原尺寸", None),
@@ -45,6 +56,11 @@ SIZE_CHOICES = (
 ACTION_EXTRACT = "extract"
 ACTION_COMPOSE = "compose"
 ACTION_RENDER = "render"
+
+# 正在跑的探测线程。不能只挂在弹窗实例上：连续选两次视频时前一个线程
+# 的引用会被覆盖、对象被回收，Qt 随即终止进程（实测 exit 127）。这里
+# 统一持有，线程跑完自己摘掉。
+_ACTIVE_PROBE_WORKERS = set()
 
 
 class _OverlayGroup:
@@ -128,6 +144,7 @@ class VideoDialog(QDialog):
         self._render_class_names = []      # 模型类别表（推理成片页列类别）
         self._render_model_name = ""
         self._running = False              # 任务在跑：锁参数、亮进度条
+        self._probe_worker = None          # 后台探测线程（选完视频就探）
         self.action = ACTION_EXTRACT
         self._build_ui()
         self._apply_style()
@@ -140,6 +157,8 @@ class VideoDialog(QDialog):
     def _build_ui(self):
         self.setWindowTitle(tr("选择视频抽帧或图片合成"))
         self.setMinimumWidth(560)
+        # 拖视频进弹窗就能选，不必点按钮翻目录
+        self.setAcceptDrops(True)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 10, 12, 10)
@@ -217,6 +236,29 @@ class VideoDialog(QDialog):
             return
         self.reject()
 
+    def reject(self):
+        """关窗前先等后台探测收尾。
+
+        探测线程还没回来就关窗，进程带着运行中的 QThread 退出会直接崩
+        （实测 exit 127）。探测最多几秒，等它比崩掉好。
+        """
+        self._wait_for_probe()
+        super().reject()
+
+    def accept(self):
+        # 任务跑完时主窗口会 accept() 关窗，同样不能留线程在跑
+        self._wait_for_probe()
+        super().accept()
+
+    def _wait_for_probe(self):
+        for worker in list(_ACTIVE_PROBE_WORKERS):
+            try:
+                if worker.isRunning():
+                    worker.wait(5000)
+            except RuntimeError:
+                # 线程对象已被 Qt 删掉，没有可等的东西
+                pass
+
     def _build_size_cell(self, grid, row, combo_name, hint_name):
         """输出尺寸下拉 + 实时落点提示，返回 (combo, hint_label)。"""
         from ..engine.video_io import scaled_size
@@ -282,6 +324,12 @@ class VideoDialog(QDialog):
         self.info_label.setWordWrap(True)
         layout.addWidget(self.info_label)
 
+        # 首帧缩略图：只看文件名容易选错片子
+        self.preview_label = QLabel("")
+        self.preview_label.setObjectName("videoPreview")
+        self.preview_label.setFixedHeight(PREVIEW_BOX[1])
+        layout.addWidget(self.preview_label)
+
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(8)
@@ -319,6 +367,10 @@ class VideoDialog(QDialog):
         self.end_spin.setDecimals(3)
         grid.addWidget(self.end_spin, 1, 3)
 
+        # 改帧率/起止时间就要立刻知道会抽出几张，省得跑完才发现数量不对
+        for spin in (self.fps_spin, self.start_spin, self.end_spin):
+            spin.valueChanged.connect(self._update_extract_count)
+
         self.quality_lbl = QLabel(tr("jpg 质量"))
         grid.addWidget(self.quality_lbl, 2, 0)
         self.quality_spin = QDoubleSpinBox()
@@ -336,6 +388,12 @@ class VideoDialog(QDialog):
         self._build_size_cell(grid, 4, "extract_size_combo", "extract_size_hint")
 
         layout.addLayout(grid)
+
+        # 实际会抽出的张数，放在参数区最下面
+        self.extract_count_label = QLabel("")
+        self.extract_count_label.setObjectName("videoCount")
+        self.extract_count_label.setWordWrap(True)
+        layout.addWidget(self.extract_count_label)
 
         self.hint_label = QLabel("")
         self.hint_label.setObjectName("videoHint")
@@ -838,27 +896,83 @@ class VideoDialog(QDialog):
             self, tr("选择视频"), self._video_path or "", VIDEO_FILTER)
         if not path:
             return
-        self.set_video(path)
+        self.probe_video(path)
 
     def set_video(self, path):
-        """选好视频后探测并填默认值；探测失败在提示区说明。"""
+        """选好视频后同步探测并填默认值（调用方需要立刻拿到结果时用）。"""
         from ..engine import video_io
 
         self._video_path = path
         self.path_edit.setText(path)
         self.path_edit.setToolTip(path)
         try:
-            self._info = video_io.probe(path)
+            info = video_io.probe(path)
         except video_io.VideoError as exc:
-            self._info = None
-            self.hint_label.setText(str(exc))
-            self.info_label.setText("")
-            self.out_edit.setText("")
-            self._sync_extract_enabled()
-            self._sync_render_enabled()
+            self._apply_probe_failure(str(exc))
             return
+        self._apply_probe_result(info)
 
-        info = self._info
+    def probe_video(self, path):
+        """选好视频后先回显路径，元数据在后台线程探测。
+
+        `.dav` 实测一次探测 3 秒（跳末帧复核帧数），放按钮回调里界面就卡死。
+        """
+        self._video_path = path
+        self.path_edit.setText(path)
+        self.path_edit.setToolTip(path)
+        self._info = None
+        self.hint_label.setText(tr("正在读取视频信息..."))
+        self.info_label.setText("")
+        self.out_edit.setText("")
+        self.extract_count_label.setText("")
+        self._sync_extract_enabled()
+        self._sync_render_enabled()
+
+        from .inference_workers import VideoProbeWorker
+
+        worker = VideoProbeWorker(path)
+        self._probe_worker = worker
+        # 不设 parent：弹窗先关掉时线程还在跑，交给它自己收尾，
+        # 绑在弹窗上会在销毁时留下「线程仍在运行」的崩溃。
+        # 同时登记到模块级集合：连续选两次视频时前一个线程不能被回收。
+        _ACTIVE_PROBE_WORKERS.add(worker)
+        worker.probed.connect(self._on_probed)
+        worker.failed.connect(self._on_probe_failed)
+        worker.finished.connect(
+            lambda w=worker: self._release_probe_worker(w))
+        worker.start()
+
+    def _on_probed(self, info):
+        # 旧视频的结果晚到时不覆盖当前选择（先选慢的、再选快的就会撞上）
+        if info.path != self._video_path:
+            return
+        self._apply_probe_result(info)
+
+    def _on_probe_failed(self, path, message):
+        # 旧视频的失败晚到时不覆盖当前选择
+        if path != self._video_path:
+            return
+        self._apply_probe_failure(message)
+
+    def _release_probe_worker(self, worker):
+        _ACTIVE_PROBE_WORKERS.discard(worker)
+        if worker is getattr(self, "_probe_worker", None):
+            self._probe_worker = None
+        worker.deleteLater()
+
+    def _apply_probe_failure(self, message):
+        self._info = None
+        self.hint_label.setText(message)
+        self.info_label.setText("")
+        self.out_edit.setText("")
+        self.extract_count_label.setText("")
+        self._sync_extract_enabled()
+        self._sync_render_enabled()
+
+    def _apply_probe_result(self, info):
+        from ..engine import video_io
+
+        self._info = info
         self.hint_label.setText("")
         self.info_label.setText(
             f"{info.width}×{info.height}  {info.fps:.3f} FPS  "
@@ -869,13 +983,67 @@ class VideoDialog(QDialog):
         self.start_spin.setMaximum(info.duration)
         self.end_spin.setMaximum(info.duration)
         self.end_spin.setValue(info.duration)
-        self.out_edit.setText(video_io.output_dir_for(path))
+        self.out_edit.setText(video_io.output_dir_for(info.path))
         for name in ("extract_size_combo_refresh", "render_size_combo_refresh"):
             refresh = getattr(self, name, None)
             if refresh is not None:
                 refresh()
+        self._update_preview(info.path)
+        self._update_extract_count()
         self._sync_extract_enabled()
         self._sync_render_enabled()
+
+    def _update_extract_count(self):
+        """报出实际会抽几张；参数不合法时说清是哪不对。"""
+        from ..engine import video_io
+
+        if self._info is None:
+            self.extract_count_label.setText("")
+            return
+        try:
+            count = video_io.estimate_extract_count(
+                self._info, self.fps_spin.value(),
+                start=self.start_spin.value(), end=self.end_spin.value())
+        except video_io.VideoError:
+            self.extract_count_label.setText(tr("时间范围非法"))
+            return
+        self.extract_count_label.setText(
+            tr("extract_count").format(count=count))
+
+    def _update_preview(self, path):
+        """首帧缩略图；取不到就清空，不能因为预览影响主流程。"""
+        from ..engine import video_io
+
+        frame = video_io.preview_frame(path, max_width=PREVIEW_BOX[0],
+                                       max_height=PREVIEW_BOX[1])
+        if frame is None:
+            self.preview_label.clear()
+            return
+        height, width = frame.shape[:2]
+        rgb = frame[:, :, ::-1]
+        image = QImage(rgb.tobytes(), width, height, width * 3,
+                       QImage.Format_RGB888)
+        # QImage 不持有字节，必须 copy()，否则缓冲区释放后画出来是花屏
+        self.preview_label.setPixmap(QPixmap.fromImage(image.copy()))
+
+    def dragEnterEvent(self, event):
+        """拖视频进弹窗即选中；非视频不接，免得误把别的文件当视频。"""
+        if event.mimeData().hasUrls():
+            for url in event.mimeData().urls():
+                path = url.toLocalFile()
+                if os.path.isfile(path) and \
+                        os.path.splitext(path)[1].lower() in VIDEO_SUFFIXES:
+                    event.acceptProposedAction()
+                    return
+
+    def dropEvent(self, event):
+        for url in event.mimeData().urls():
+            path = url.toLocalFile()
+            if os.path.isfile(path) and \
+                    os.path.splitext(path)[1].lower() in VIDEO_SUFFIXES:
+                self.probe_video(path)
+                event.acceptProposedAction()
+                return
 
     def _sync_extract_enabled(self):
         ready = self._info is not None and not self._running

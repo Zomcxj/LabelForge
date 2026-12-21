@@ -1251,3 +1251,385 @@ print("RESULT", repr((dialog.extract_size_combo.count(), extract_default,
     assert "880×720" in hint_720, hint_720
     assert extract_height == 720, extract_height
     assert render_height == 1080, render_height
+
+
+def test_probe_runs_in_background_so_the_dialog_does_not_freeze():
+    """选完视频立刻回显路径，元数据在后台探测。
+
+    .dav 实测一次探测 3 秒（跳末帧复核帧数），放在按钮回调里就是界面卡死。
+    """
+    script = '''
+import os, sys, tempfile, time
+sys.path.insert(0, r"%s")
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+import cv2, numpy as np
+from labelforge.engine import video_io
+from labelforge.ui.video_dialog import VideoDialog
+
+tmp = tempfile.mkdtemp()
+video = os.path.join(tmp, "v.mp4")
+vw = cv2.VideoWriter(video, cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (704, 576))
+for i in range(20):
+    vw.write(np.zeros((576, 704, 3), np.uint8))
+vw.release()
+
+real_probe = video_io.probe
+def slow_probe(path):
+    time.sleep(0.6)
+    return real_probe(path)
+video_io.probe = slow_probe
+
+d = VideoDialog()
+t0 = time.perf_counter()
+d.probe_video(video)
+elapsed = time.perf_counter() - t0
+
+path_shown = d.path_edit.text() == video
+pending_hint = d.hint_label.text()
+
+for _ in range(600):
+    app.processEvents()
+    if d._info is not None:
+        break
+    time.sleep(0.01)
+
+info_text = d.info_label.text()
+ready = d.start_btn.isEnabled()
+print("RESULT", repr((round(elapsed, 3), path_shown, bool(pending_hint),
+                      "704" in info_text, ready)))
+''' % str(ROOT)
+
+    elapsed, path_shown, pending_hint, has_info, ready = _run_dialog_qt(script)
+
+    assert elapsed < 0.3, f"probe_video 阻塞了 UI 线程 {elapsed} 秒"
+    assert path_shown is True, "选完应立即回显路径"
+    assert pending_hint is True, "探测期间要有提示，别让用户以为没反应"
+    assert has_info is True, "后台探测完成后要填上元数据"
+    assert ready is True, "探测完成后开始按钮要可用"
+
+
+def test_probe_ignores_a_stale_result_from_an_earlier_pick():
+    """先选慢的、再选快的：慢的那个回来时不能覆盖新视频的信息。"""
+    script = '''
+import os, sys, tempfile, time
+sys.path.insert(0, r"%s")
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from labelforge.engine import video_io
+from labelforge.ui.video_dialog import VideoDialog
+
+def make(path, width):
+    return video_io.VideoInfo(path=path, fps=10.0, frame_count=20,
+                              width=width, height=576, duration=2.0)
+
+def slow_probe(path):
+    time.sleep(0.5)
+    return make(path, 111)
+
+def fast_probe(path):
+    return make(path, 222)
+
+d = VideoDialog()
+video_io.probe = slow_probe
+d.probe_video("slow.mp4")
+video_io.probe = fast_probe
+d.probe_video("fast.mp4")
+
+for _ in range(600):
+    app.processEvents()
+    if d._info is not None:
+        break
+    time.sleep(0.01)
+first = d._info.width if d._info is not None else None
+# 排空足够久，让慢的那个线程也回来
+for _ in range(100):
+    app.processEvents()
+    time.sleep(0.01)
+final = d._info.width if d._info is not None else None
+print("RESULT", repr((first, final, d.path_edit.text())))
+''' % str(ROOT)
+
+    first, final, path_shown = _run_dialog_qt(script)
+
+    assert first == 222, f"先回来的应是新选的那个：{first}"
+    assert final == 222, f"慢的旧结果覆盖了新视频：{final}"
+    assert path_shown == "fast.mp4", path_shown
+
+
+def test_dialog_shows_a_thumbnail_of_the_picked_video():
+    """选完视频在弹窗里给一张首帧缩略图：光看文件名容易选错片子。"""
+    script = '''
+import os, sys, tempfile, time
+sys.path.insert(0, r"%s")
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+import cv2, numpy as np
+from labelforge.ui.video_dialog import VideoDialog
+
+tmp = tempfile.mkdtemp()
+video = os.path.join(tmp, "v.mp4")
+vw = cv2.VideoWriter(video, cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (160, 90))
+for i in range(10):
+    frame = np.zeros((90, 160, 3), np.uint8)
+    frame[:, :] = (0, 0, 255)
+    vw.write(frame)
+vw.release()
+
+d = VideoDialog()
+before = d.preview_label.pixmap().isNull()
+d.probe_video(video)
+for _ in range(600):
+    app.processEvents()
+    if d._info is not None:
+        break
+    time.sleep(0.01)
+for _ in range(200):
+    app.processEvents()
+    if not d.preview_label.pixmap().isNull():
+        break
+    time.sleep(0.01)
+
+pixmap = d.preview_label.pixmap()
+shown = not pixmap.isNull()
+size = (pixmap.width(), pixmap.height()) if shown else (0, 0)
+print("RESULT", repr((before, shown, size)))
+''' % str(ROOT)
+
+    before, shown, size = _run_dialog_qt(script)
+
+    assert before is True, "没选视频时不该有预览"
+    assert shown is True, "选完视频要显示首帧缩略图"
+    assert 0 < size[0] <= 320 and 0 < size[1] <= 180, f"缩略图尺寸异常：{size}"
+
+
+def test_dialog_accepts_a_dropped_video_file():
+    """拖视频进弹窗就能选：不该逼用户点按钮再翻目录。"""
+    script = '''
+import os, sys, tempfile
+sys.path.insert(0, r"%s")
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from PySide6.QtCore import QMimeData, QUrl, QPoint, Qt
+from PySide6.QtGui import QDropEvent, QDragEnterEvent
+import cv2, numpy as np
+from labelforge.ui.video_dialog import VideoDialog
+
+tmp = tempfile.mkdtemp()
+video = os.path.join(tmp, "drop.mp4")
+vw = cv2.VideoWriter(video, cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (64, 48))
+for i in range(10):
+    vw.write(np.zeros((48, 64, 3), np.uint8))
+vw.release()
+
+d = VideoDialog()
+accepts = d.acceptDrops()
+
+mime = QMimeData()
+mime.setUrls([QUrl.fromLocalFile(video)])
+enter = QDragEnterEvent(QPoint(10, 10), Qt.CopyAction, mime,
+                        Qt.LeftButton, Qt.NoModifier)
+d.dragEnterEvent(enter)
+entered = enter.isAccepted()
+
+drop = QDropEvent(QPoint(10, 10), Qt.CopyAction, mime,
+                  Qt.LeftButton, Qt.NoModifier)
+d.dropEvent(drop)
+# 后台探测线程要先收尾，进程带着运行中的线程退出会崩
+import time
+for _ in range(600):
+    app.processEvents()
+    if d._info is not None:
+        break
+    time.sleep(0.01)
+same = os.path.normpath(d._video_path) == os.path.normpath(video)
+print("RESULT", repr((accepts, entered, d.path_edit.text() != "", same)))
+''' % str(ROOT)
+
+    accepts, entered, path_shown, picked = _run_dialog_qt(script)
+
+    assert accepts is True, "弹窗要开启接收拖放"
+    assert entered is True, "拖入视频时应当接受"
+    assert path_shown is True, "拖入后路径要回显"
+    assert picked is True, "拖入后要真的选上这个视频"
+
+
+def test_closing_the_dialog_while_probing_does_not_leave_a_thread_running():
+    """探测还没回来就关窗：进程带着运行中的线程退出会直接崩（实测 exit 127）。"""
+    script = '''
+import os, sys, time
+sys.path.insert(0, r"%s")
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from labelforge.engine import video_io
+from labelforge.ui.video_dialog import VideoDialog
+
+def slow_probe(path):
+    time.sleep(0.8)
+    return video_io.VideoInfo(path=path, fps=10.0, frame_count=20,
+                              width=64, height=48, duration=2.0)
+video_io.probe = slow_probe
+
+d = VideoDialog()
+d.probe_video("slow.mp4")
+app.processEvents()
+t0 = time.perf_counter()
+d.reject()                       # 用户立刻关掉弹窗
+waited = time.perf_counter() - t0
+worker = d._probe_worker
+running = worker.isRunning() if worker is not None else False
+print("RESULT", repr((running, round(waited, 2))))
+''' % str(ROOT)
+
+    running, waited = _run_dialog_qt(script)
+
+    assert running is False, "关窗后探测线程必须已经停下，否则退出会崩"
+    assert waited < 3.0, f"关窗等了 {waited} 秒，太久"
+
+
+def test_extract_estimate_shows_the_real_image_count(tmp_path):
+    """改帧率/起止时间，最下面要报出实际会抽几张。
+
+    张数不是「时长 × 帧率」的简单相乘：采样按时间算，起止落在半帧上会
+    多一张少一张，所以必须用引擎的 sample_timeline 算，不能自己估。
+    """
+    script = '''
+import os, sys, tempfile, time
+sys.path.insert(0, r"%s")
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+import cv2, numpy as np
+from labelforge.ui.video_dialog import VideoDialog
+
+tmp = tempfile.mkdtemp()
+video = os.path.join(tmp, "v.mp4")
+vw = cv2.VideoWriter(video, cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (64, 48))
+for i in range(100):                      # 10 秒 @10fps
+    vw.write(np.zeros((48, 64, 3), np.uint8))
+vw.release()
+
+d = VideoDialog()
+d.set_video(video)
+d.fps_spin.setValue(1.0)                  # 全片 10 秒 @1fps → 10 张
+full = d.extract_count_label.text()
+
+d.fps_spin.setValue(2.0)                  # 10 秒 @2fps → 20 张
+double = d.extract_count_label.text()
+
+d.start_spin.setValue(2.0)
+d.end_spin.setValue(5.0)                  # 3 秒 @2fps → 6 张
+ranged = d.extract_count_label.text()
+
+d.fps_spin.setValue(0.5)                  # 3 秒 @0.5fps → 2 张
+sparse = d.extract_count_label.text()
+
+print("RESULT", repr((full, double, ranged, sparse)))
+''' % str(ROOT)
+
+    full, double, ranged, sparse = _run_dialog_qt(script)
+
+    assert "10" in full, full
+    assert "20" in double, double
+    assert "6" in ranged, ranged
+    assert "2" in sparse, sparse
+
+
+def test_extract_estimate_matches_what_the_engine_actually_extracts(tmp_path):
+    """界面报的张数必须与引擎真正抽出的张数一致，不能各算各的。"""
+    from labelforge.engine import video_io
+
+    info = video_io.VideoInfo(path="x.mp4", fps=10.0, frame_count=100,
+                              width=64, height=48, duration=10.0)
+    cases = [
+        (2.0, None, None),
+        (0.5, None, None),
+        (10.0, None, None),
+        (3.0, 1.0, 4.0),
+        (2.5, 0.0, 10.0),
+    ]
+    for fps, start, end in cases:
+        timeline = video_io.sample_timeline(info.fps, info.frame_count, fps,
+                                            start=start, end=end)
+        expected = len(timeline.samples)
+        assert expected == video_io.estimate_extract_count(
+            info, fps, start, end), (fps, start, end)
+
+
+def test_extract_estimate_is_blank_before_a_video_is_picked():
+    """还没选视频时不显示张数，别让人以为已经算出什么了。"""
+    script = '''
+import sys
+sys.path.insert(0, r"%s")
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from labelforge.ui.video_dialog import VideoDialog
+
+d = VideoDialog()
+print("RESULT", repr(d.extract_count_label.text()))
+''' % str(ROOT)
+
+    text = _run_dialog_qt(script)
+
+    assert text == "", f"没选视频时不该有张数：{text!r}"
+
+
+def test_extract_estimate_says_when_the_range_is_empty(tmp_path):
+    """起始 ≥ 结束：不能显示 0 张让人以为合法，要直接说范围不对。"""
+    script = '''
+import os, sys, tempfile
+sys.path.insert(0, r"%s")
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+import cv2, numpy as np
+from labelforge.ui.video_dialog import VideoDialog
+
+tmp = tempfile.mkdtemp()
+video = os.path.join(tmp, "v.mp4")
+vw = cv2.VideoWriter(video, cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (64, 48))
+for i in range(100):
+    vw.write(np.zeros((48, 64, 3), np.uint8))
+vw.release()
+
+d = VideoDialog()
+d.set_video(video)
+d.start_spin.setValue(5.0)
+d.end_spin.setValue(2.0)
+print("RESULT", repr(d.extract_count_label.text()))
+''' % str(ROOT)
+
+    text = _run_dialog_qt(script)
+
+    assert "范围" in text, f"起止倒挂要说清楚：{text!r}"
+
+
+def test_dialog_rejects_a_dropped_non_video_file():
+    """拖进 .txt 这类文件不能当成视频：不接、也不改当前选择。"""
+    script = '''
+import os, sys, tempfile
+sys.path.insert(0, r"%s")
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from PySide6.QtCore import QMimeData, QUrl, QPoint, Qt
+from PySide6.QtGui import QDropEvent, QDragEnterEvent
+from labelforge.ui.video_dialog import VideoDialog
+
+tmp = tempfile.mkdtemp()
+other = os.path.join(tmp, "note.txt")
+open(other, "w", encoding="utf-8").write("hi")
+
+d = VideoDialog()
+mime = QMimeData()
+mime.setUrls([QUrl.fromLocalFile(other)])
+enter = QDragEnterEvent(QPoint(10, 10), Qt.CopyAction, mime,
+                        Qt.LeftButton, Qt.NoModifier)
+d.dragEnterEvent(enter)
+drop = QDropEvent(QPoint(10, 10), Qt.CopyAction, mime,
+                  Qt.LeftButton, Qt.NoModifier)
+d.dropEvent(drop)
+print("RESULT", repr((enter.isAccepted(), d._video_path)))
+''' % str(ROOT)
+
+    entered, picked = _run_dialog_qt(script)
+
+    assert entered is False, "非视频文件不该被接受"
+    assert picked == "", f"不该改掉当前选择：{picked!r}"

@@ -238,6 +238,24 @@ def read_saved_class_names(path):
     return read_class_names(path)
 
 
+class VideoProbeWorker(QThread):
+    # 后台探测视频元数据：.dav 实测一次探测 3 秒（跳末帧复核帧数），
+    # 放按钮回调里就是界面卡死，所以选完视频先回显路径、再后台探。
+    probed = Signal(object)
+    failed = Signal(str, str)          # 路径, 报错文案
+
+    def __init__(self, video_path, parent=None):
+        super().__init__(parent)
+        self._video_path = video_path
+
+    def run(self):
+        from ..engine import video_io
+        try:
+            self.probed.emit(video_io.probe(self._video_path))
+        except Exception as exc:
+            self.failed.emit(self._video_path, str(exc))
+
+
 class VideoExtractWorker(QThread):
     # 后台抽帧。progress: (done, total)；完成后带回 ExtractionResult。
     progress = Signal(int, int)
