@@ -2,6 +2,6 @@
 
 from .ui.main_window import ImageEditor, main
 
-__version__ = "2.1.1"
+__version__ = "2.1.2"
 __author__ = "LabelForge"
 __all__ = ['ImageEditor', 'main']
